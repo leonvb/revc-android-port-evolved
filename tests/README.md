@@ -239,6 +239,10 @@ c++ -w -std=c++11 -fsanitize=undefined -ffunction-sections -fdata-sections \
   -DRW_GL3 -DLIBRW_SDL2 -DLIBRW $INCLUDES -Ivendor/librw -Ivendor/sdl2/include \
   tests/modern_foot_ik_hierarchy.cpp -Wl,--gc-sections -o /tmp/modern_foot_ik_hierarchy
 /tmp/modern_foot_ik_hierarchy
+c++ -w -std=c++11 -ffunction-sections -fdata-sections \
+  -DRW_GL3 -DLIBRW_SDL2 -DLIBRW $INCLUDES -Ivendor/librw -Ivendor/sdl2/include \
+  tests/modern_foot_ik_hierarchy_flags.cpp src/fakerw/fake.cpp -Wl,--gc-sections -o /tmp/modern_foot_ik_hierarchy_flags
+/tmp/modern_foot_ik_hierarchy_flags
 python3 tests/test_modern_foot_ik_contract.py
 ```
 
