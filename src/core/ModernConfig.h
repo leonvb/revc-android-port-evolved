@@ -95,6 +95,9 @@ public:
 	static int8 m_nGyroAimMode;        // eModernGyroMode
 	static float m_fGyroSensitivity;   // multiplier (default: 1.0f)
 
+	// Experimental visual foot placement (off by default until device-tested)
+	static int8 m_bFootIK;
+
 	// Phase 5: Player Traversal (SCM-agnostic, data-configurable)
 	static int8 m_bHoldToSprint;       // 0/1
 	static int8 m_bSwimming;           // 0/1

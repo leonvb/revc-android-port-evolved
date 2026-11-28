@@ -4942,6 +4942,7 @@ CMenuManager::ProcessUserInput(uint8 goDown, uint8 goUp, uint8 optionSelected, u
 					m_PrefsVsyncDisp = true;
 					m_PrefsFrameLimiter = true;
 #ifdef MODERN_FEATURES
+					CModernConfig::m_bFootIK = 0;
 					CModernConfig::m_nFrameRate = MODERN_FPS_30;
 					CModernConfig::ApplyFrameRateSettings();
 #endif

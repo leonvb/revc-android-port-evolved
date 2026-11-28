@@ -610,6 +610,11 @@ bool LoadINISettings()
 	ReadIniIfExists("Modern", "GyroAimMode", &CModernConfig::m_nGyroAimMode);
 	ReadIniIfExists("Modern", "GyroSensitivity", &CModernConfig::m_fGyroSensitivity);
 	ReadIniIfExists("Modern", "HoldToSprint", &CModernConfig::m_bHoldToSprint);
+	// Experimental visual feature opts in only for a strictly valid value.
+	int footIKValue;
+	std::string footIKText = modernFps.has("FootIK") ? modernFps.get("FootIK") : "";
+	CModernConfig::m_bFootIK = ModernFrameRate::ParseInteger(footIKText.c_str(), footIKValue) &&
+		footIKValue == 1 ? 1 : 0;
 	ReadIniIfExists("Modern", "Swimming", &CModernConfig::m_bSwimming);
 	ReadIniIfExists("Modern", "LedgeMantling", &CModernConfig::m_bLedgeMantling);
 	ReadIniIfExists("Modern", "MaxMantleHeight", &CModernConfig::m_fMaxMantleHeight);
@@ -765,6 +770,7 @@ void SaveINISettings()
 	StoreIni("Modern", "GyroAimMode", CModernConfig::m_nGyroAimMode);
 	StoreIni("Modern", "GyroSensitivity", CModernConfig::m_fGyroSensitivity);
 	StoreIni("Modern", "HoldToSprint", CModernConfig::m_bHoldToSprint);
+	StoreIni("Modern", "FootIK", CModernConfig::m_bFootIK);
 	StoreIni("Modern", "Swimming", CModernConfig::m_bSwimming);
 	StoreIni("Modern", "LedgeMantling", CModernConfig::m_bLedgeMantling);
 	StoreIni("Modern", "MaxMantleHeight", CModernConfig::m_fMaxMantleHeight);

@@ -14,6 +14,15 @@ RsGlobalType RsGlobal;
 
 int main()
 {
+	assert(CModernConfig::m_bFootIK == 0);
+	CModernConfig::m_bFootIK = 1;
+	CModernConfig::ApplyPreset(MODERN_PRESET_MODERN);
+	assert(CModernConfig::m_bFootIK == 1);
+	CModernConfig::ApplyPreset(MODERN_PRESET_CLASSIC);
+	assert(CModernConfig::m_bFootIK == 1);
+	CModernConfig::m_bFootIK = -1;
+	CModernConfig::ClampValues();
+	assert(CModernConfig::m_bFootIK == 0);
 	for (int i = MODERN_FPS_30; i < MODERN_FPS_COUNT; ++i) {
 		CModernConfig::m_nFrameRate = i;
 		CModernConfig::ApplyFrameRateSettings();

@@ -42,6 +42,7 @@ int main()
 	assert(ascii(text.Get("FEM_TFP")) == "TARGET FPS");
 	assert(ascii(text.Get("FFR_RAT")) == "FRAME RATE");
 	assert(ascii(text.Get("FFR_UNC")) == "UNCAPPED");
+	assert(ascii(text.Get("FFI_IK")) == "FOOT IK (EXPERIMENTAL)");
 #endif
 #ifndef MASTER
 	assert(ascii(text.Get("UNKNOWN")) == "UNKNOWN missing");

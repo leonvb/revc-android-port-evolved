@@ -1,0 +1,54 @@
+#include "../src/peds/ModernFootIK.h"
+#include <cassert>
+#include <limits>
+
+using namespace ModernFootIK;
+static bool near(float a, float b, float e = 0.0001f) { return std::fabs(a-b) < e; }
+
+int main()
+{
+    Vec hip(0,0,1), knee(0.2f,0,0.5f), ankle(0,0,0), solvedKnee, solvedAnkle;
+    assert(Solve(hip, knee, ankle, Vec(0,0,0.10f), solvedKnee, solvedAnkle));
+    assert(near(Length(solvedKnee-hip), Length(knee-hip)));
+    assert(near(Length(solvedAnkle-solvedKnee), Length(ankle-knee)));
+    assert(solvedKnee.x > 0 && near(solvedAnkle.z, 0.10f));
+    int solvedCount = 0;
+    for (int x = -5; x <= 5; ++x) for (int y = -5; y <= 5; ++y)
+        for (int z = -10; z <= 10; ++z) {
+            Vec target(x*0.01f, y*0.01f, z*0.01f);
+            if (!Solve(hip, knee, ankle, target, solvedKnee, solvedAnkle)) continue;
+            ++solvedCount;
+            assert(near(Length(solvedKnee-hip), Length(knee-hip)));
+            assert(near(Length(solvedAnkle-solvedKnee), Length(ankle-knee)));
+            assert(Finite(solvedKnee) && Finite(solvedAnkle));
+            assert(Dot(solvedKnee-hip, knee-hip) > 0);
+        }
+    assert(solvedCount > 1000);
+    assert(!Solve(hip, knee, ankle, Vec(0,0,-0.5f), solvedKnee, solvedAnkle));
+    assert(!Solve(hip, knee, ankle, hip, solvedKnee, solvedAnkle));
+    assert(!Solve(hip, Vec(0,0,0.5f), ankle, Vec(0,0,0.1f), solvedKnee, solvedAnkle));
+    assert(!Solve(hip, hip, ankle, ankle, solvedKnee, solvedAnkle));
+    float nan = std::numeric_limits<float>::quiet_NaN();
+    assert(!Solve(hip, knee, ankle, Vec(nan,0,0), solvedKnee, solvedAnkle));
+    assert(GroundAllowed(Vec(0,0,1), 0.1f, 0, 0, false));
+    assert(!GroundAllowed(Vec(0,0,1), 0.4f, 0, 0, false));
+    assert(!GroundAllowed(Vec(0,0,1), 0, 0.25f, 0, false));
+    assert(!GroundAllowed(Vec(0.6f,0,0.8f), 0, 0, 0, false));
+    assert(!GroundAllowed(Vec(0,0,0), 0, 0, 0, false));
+    assert(!GroundAllowed(Vec(0,0,1), 0, 0, 0.1f, true));
+    assert(GroundAllowed(Vec(0,0,1), 0, 0, -0.1f, true));
+    assert(!GroundAllowed(Vec(nan,0,1), 0, 0, 0, false));
+    assert(near(ContactWeight(0.05f, 0), 1));
+    assert(near(ContactWeight(0.20f, 0), 0));
+    float result[3];
+    const int fps[] = {30, 60, 120};
+    for (int j = 0; j < 3; ++j) {
+        float value = 0;
+        for (int i = 0; i < fps[j]; ++i) value = Smooth(value, 1, 1.0f/fps[j], 4);
+        result[j] = value;
+    }
+    assert(near(result[0], result[1])); assert(near(result[1], result[2]));
+    assert(near(Smooth(0, 1, 0, 10), 0));
+    assert(near(Smooth(0, 1, 100, 10), 1.0f-std::exp(-1.0f)));
+    return 0;
+}

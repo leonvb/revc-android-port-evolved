@@ -167,6 +167,23 @@ VSync-on/off still require actual Android and desktop testing.
 
 ## M6 — Foot IK (independent of ragdoll)
 
+**Implementation and test status:** an experimental, opt-in **Foot IK** setting
+in Graphics/Display defaults to Off. It operates on the skinned render palette
+only for visible peds within 18 metres, on simple idle/walk poses with stable
+blend, static building collision and no cutscene, replay, vehicle, water, air,
+attachment or moving surface. Unsupported/non-skinned hierarchies fall back to
+stock animation. The palette is restored after each clump draw; the logical ped
+root, animation state and save layouts are not modified. The implementation uses
+bounded two-link reach, a small visual pelvis offset, contact-weighted foot tilt,
+and time-based smoothing. It holds a fixed 32-entry transient cache and reserves
+two vertical casts per frame for the player, with at most eight further casts
+for staggered NPCs; stale samples are rejected. These are **caps, not measured
+Android CPU budgets**. The feature remains experimental until measured and
+visually tested on real devices at 30/60/120 FPS, including slopes, steps,
+interiors, water and moving platforms. Host tests cannot establish visual
+correctness, model coverage, contact timing, scene streaming safety or CPU cost.
+
+
 - Prototype a post-animation visual IK pass in `src/peds/PedIK.{h,cpp}` and the animation hierarchy update path, without changing `CPedIK`/`CPed` save layouts. Apply after the base pose and before rendering, in the correct local/world space for skinned and non-skinned models. Resolve actual bone IDs and hierarchy order first; gracefully disable when bones/model/animation are unsupported.
 - Raycast from each ankle to nearby ground using bounded queries, walkable normal and step-height limits; reject water, unreachable ledges, steep slopes, moving/unstable surfaces or missing collision. A two-bone hip–knee–ankle solve, bounded pelvis adjustment and foot tilt should smooth into/out of each planted foot according to animation contact. Clamp knee bend and reach to avoid flipping, stretching and foot sliding. Ensure IK never moves the logical ped collision capsule or gameplay root.
 - Gate to visible near-camera peds, prioritize player, stagger NPC updates and define measured Android CPU/query budgets. Reset/disable in air, water, vehicles, animation transitions, ragdoll, cutscenes and unsupported poses. Handle stream-out, teleport, pause and scale/model changes.

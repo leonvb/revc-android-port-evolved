@@ -66,4 +66,23 @@ public:
 
 VALIDATE_SIZE(CPedIK, 0x28);
 
+#ifdef MODERN_FEATURES
+// Temporarily modifies only the rendered skin matrices and restores them as
+// soon as the clump draw returns. It never changes CPed or animation state.
+class CFootIKRenderScope
+{
+    RwMatrix *m_matrices;
+    RwMatrix m_saved[64];
+    int m_count;
+public:
+    explicit CFootIKRenderScope(CPed *ped);
+    ~CFootIKRenderScope();
+    static void Forget(CPed *ped);
+    static void Reset();
+private:
+    CFootIKRenderScope(const CFootIKRenderScope &);
+    CFootIKRenderScope &operator=(const CFootIKRenderScope &);
+};
+#endif
+
 #endif // __GTA_PEDIK_H__

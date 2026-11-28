@@ -228,3 +228,22 @@ releasing, controller disconnect/reconnect and keyboard/touch controls. Also
 check boats, aircraft, drive-bys and camera look controls. The pedal command is
 proportional; the resulting vehicle speed is not expected to be linear in pedal
 travel. Record the device/controller and backend for any unexpected behavior.
+
+### Experimental foot placement
+
+```sh
+c++ -std=c++11 -Wall -Wextra -Werror -fsanitize=undefined tests/modern_foot_ik.cpp -o /tmp/modern_foot_ik
+/tmp/modern_foot_ik
+INCLUDES=$(find src -type d -printf ' -I%p')
+c++ -w -std=c++11 -fsanitize=undefined -ffunction-sections -fdata-sections \
+  -DRW_GL3 -DLIBRW_SDL2 -DLIBRW $INCLUDES -Ivendor/librw -Ivendor/sdl2/include \
+  tests/modern_foot_ik_hierarchy.cpp -Wl,--gc-sections -o /tmp/modern_foot_ik_hierarchy
+/tmp/modern_foot_ik_hierarchy
+python3 tests/test_modern_foot_ik_contract.py
+```
+
+Geometry tests cover reach, knee plane, degenerate and non-finite input, water,
+slope and height rejection, contact and frame-rate-independent smoothing. The
+hierarchy test exercises the actual traversal and palette rotations with a
+synthetic skeleton. The source contract checks wiring, not rendering. These do
+not replace in-game visual, lifecycle, collision and performance testing.
