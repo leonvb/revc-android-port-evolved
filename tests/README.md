@@ -246,8 +246,9 @@ c++ -w -std=c++11 -ffunction-sections -fdata-sections \
 python3 tests/test_modern_foot_ik_contract.py
 ```
 
-Geometry tests cover reach, knee plane, degenerate and non-finite input, water,
-slope and height rejection, contact and frame-rate-independent smoothing. The
-hierarchy test exercises the actual traversal and palette rotations with a
-synthetic skeleton. The source contract checks wiring, not rendering. These do
-not replace in-game visual, lifecycle, collision and performance testing.
+Geometry tests cover reach, near-straight standing legs, knee plane, degenerate
+and non-finite input, water, slope and height rejection, contact and
+frame-rate-independent smoothing. The hierarchy test exercises the actual
+traversal, palette rotations and failed-leg pelvis fallback with a synthetic
+skeleton. The source contract checks wiring, not rendering. These do not replace
+in-game visual, lifecycle, collision and performance testing.

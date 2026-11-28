@@ -24,10 +24,12 @@ inline bool Normalize(Vec &v) {
     v = v*(1.0f/n); return true;
 }
 
-// Solves a two-link chain in the plane of the animated knee. Reject ambiguous
-// bend planes rather than flipping the knee. Joint positions retain their
-// original lengths and a small bend even at maximum reach.
-inline bool Solve(Vec hip, Vec knee, Vec ankle, Vec target, Vec &outKnee, Vec &outAnkle) {
+// Solve in the animated knee plane. A nearly straight animated leg has no
+// reliable bend plane, so use a supplied forward hint; never guess if it is
+// absent or parallel to the leg. Clamp small unreachable corrections to a
+// slightly bent reachable pose, while rejecting genuinely distant targets.
+inline bool Solve(Vec hip, Vec knee, Vec ankle, Vec target, Vec &outKnee, Vec &outAnkle,
+                  Vec bendHint = Vec()) {
     if (!Finite(hip) || !Finite(knee) || !Finite(ankle) || !Finite(target)) return false;
     const float upper = Length(knee-hip), lower = Length(ankle-knee);
     if (upper < 0.05f || lower < 0.05f || upper > 1.2f || lower > 1.2f) return false;
@@ -35,16 +37,21 @@ inline bool Solve(Vec hip, Vec knee, Vec ankle, Vec target, Vec &outKnee, Vec &o
     float distance = Length(direction);
     if (!Normalize(direction)) return false;
     const float minReach = std::fabs(upper-lower) + 0.005f;
-    const float maxReach = upper+lower - 0.005f;
-    if (distance < minReach || distance > maxReach) return false;
-    Vec bend = knee-hip - direction*Dot(knee-hip, direction);
+    const float maxReach = upper+lower - 0.001f;
+    if (distance < minReach - 0.20f || distance > maxReach + 0.20f) return false;
+    distance = Bound(distance, minReach, maxReach);
+    Vec baseDirection = ankle-hip;
+    if (!Normalize(baseDirection)) return false;
+    Vec baseBend = knee-hip - baseDirection*Dot(knee-hip, baseDirection);
+    Vec reference = Length(baseBend) < 0.015f ? bendHint : knee-hip;
+    Vec bend = reference - direction*Dot(reference, direction);
     if (!Normalize(bend)) return false;
     const float along = (upper*upper - lower*lower + distance*distance)/(2.0f*distance);
     const float height2 = upper*upper-along*along;
     if (height2 < 0.0f) return false;
     outKnee = hip + direction*along + bend*std::sqrt(height2);
-    outAnkle = target;
-    return Finite(outKnee);
+    outAnkle = hip + direction*distance;
+    return Finite(outKnee) && Finite(outAnkle);
 }
 
 // The normal must be unit length, upward and walkable; reject bad collision.

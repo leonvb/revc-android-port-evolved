@@ -27,6 +27,17 @@ int main()
     assert(!Solve(hip, knee, ankle, Vec(0,0,-0.5f), solvedKnee, solvedAnkle));
     assert(!Solve(hip, knee, ankle, hip, solvedKnee, solvedAnkle));
     assert(!Solve(hip, Vec(0,0,0.5f), ankle, Vec(0,0,0.1f), solvedKnee, solvedAnkle));
+    // Standing leg, exactly straight: the forward hint gives a stable knee.
+    const Vec straightKnee(0,0,0.5f), forward(0,1,0);
+    assert(Solve(hip, straightKnee, ankle, Vec(0,0,0.1f), solvedKnee, solvedAnkle, forward));
+    assert(solvedKnee.y > 0 && near(Length(solvedKnee-hip), 0.5f));
+    assert(near(Length(solvedAnkle-solvedKnee), 0.5f) && near(solvedAnkle.z, 0.1f));
+    // A small downward correction is clamped, not discarded or stretched.
+    assert(Solve(hip, straightKnee, ankle, Vec(0,0,-0.06f), solvedKnee, solvedAnkle, forward));
+    assert(solvedKnee.y > 0 && near(Length(solvedKnee-hip), 0.5f));
+    assert(near(Length(solvedAnkle-solvedKnee), 0.5f));
+    assert(solvedAnkle.z > -0.06f && solvedAnkle.z < 0.02f);
+    assert(!Solve(hip, straightKnee, ankle, Vec(0,0,0.1f), solvedKnee, solvedAnkle, Vec(0,0,1)));
     assert(!Solve(hip, hip, ankle, ankle, solvedKnee, solvedAnkle));
     float nan = std::numeric_limits<float>::quiet_NaN();
     assert(!Solve(hip, knee, ankle, Vec(nan,0,0), solvedKnee, solvedAnkle));

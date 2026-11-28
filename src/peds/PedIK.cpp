@@ -481,6 +481,51 @@ static void RotateTree(RwMatrix *m, int count, const int *parents, int root, Vec
         m[i].pos = R(pivot + Rotate(V(m[i].pos)-pivot, r));
     }
 }
+// Preflight both rotations before changing any matrices. A failed leg leaves
+// its palette untouched; an unreachable target may be clamped by Solve.
+static bool ApplyLeg(RwMatrix *m, int count, const int *parents, int hip, int knee,
+                     int foot, Vec target, Vec bendHint) {
+    Vec hp = V(m[hip].pos), kp = V(m[knee].pos), ap = V(m[foot].pos);
+    Vec solvedKnee, solvedAnkle;
+    if (!Solve(hp, kp, ap, target, solvedKnee, solvedAnkle, bendHint)) return false;
+    Rotation upper, lower;
+    if (!RotationBetween(kp-hp, solvedKnee-hp, upper)) return false;
+    Vec rotatedKnee = hp + Rotate(kp-hp, upper);
+    Vec rotatedAnkle = hp + Rotate(ap-hp, upper);
+    if (!RotationBetween(rotatedAnkle-rotatedKnee, solvedAnkle-rotatedKnee, lower)) return false;
+    RotateTree(m, count, parents, hip, hp, upper);
+    RotateTree(m, count, parents, knee, rotatedKnee, lower);
+    return true;
+}
+// If either leg cannot support a pelvis shift, retry from the original pose
+// without moving the pelvis so a bad leg cannot suppress the other one.
+static void ApplyFeet(RwMatrix *m, const RwMatrix *saved, int count, const int *parents,
+                      int pelvis, const int *hip, const int *knee, const int *foot,
+                      const FootSample *feet, Vec bendHint) {
+    float shift = feet[0].valid && feet[1].valid ?
+        Clamp(Min(feet[0].offset, feet[1].offset), -0.06f, 0.0f) : 0.0f;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        if (attempt) { memcpy(m, saved, count*sizeof(RwMatrix)); shift = 0.0f; }
+        for (int n = 0; n < count; ++n) if (Descendant(parents, n, pelvis)) m[n].pos.z += shift;
+        bool retry = false;
+        for (int i = 0; i < 2; ++i) {
+            const FootSample &f = feet[i];
+            if (!f.valid) continue;
+            Vec ap = V(m[foot[i]].pos);
+            Vec target = ap + Vec(0,0,f.offset-shift);
+            if (std::fabs(f.offset-shift) >= 0.001f &&
+                !ApplyLeg(m, count, parents, hip[i], knee[i], foot[i], target, bendHint)) {
+                if (shift != 0.0f) { retry = true; break; }
+                continue;
+            }
+            Vec normal = Vec(0,0,1)*(1.0f-f.blend) + f.filteredNormal*f.blend;
+            Rotation tilt;
+            if (RotationBetween(Vec(0,0,1), normal, tilt))
+                RotateTree(m, count, parents, foot[i], V(m[foot[i]].pos), tilt);
+        }
+        if (!retry) break;
+    }
+}
 static FootCache &CacheFor(CPed *ped, int anim, uint32 frame, uint32 now) {
     int32 handle = CPools::GetPedRef(ped);
     int slot = -1, oldest = 0;
@@ -602,45 +647,7 @@ CFootIKRenderScope::CFootIKRenderScope(CPed *ped) : m_matrices(nil), m_count(0)
     // after the clump draw so hit boxes and gameplay queries see the base pose.
     memcpy(m_saved, m, h->numNodes * sizeof(RwMatrix));
     m_matrices = m; m_count = h->numNodes;
-    float pelvisShift = cache.feet[0].valid && cache.feet[1].valid ?
-        Clamp(Min(cache.feet[0].offset, cache.feet[1].offset)*0.35f, -0.06f, 0.0f) : 0.0f;
-    for (int n = 0; n < m_count; ++n) if (Descendant(parent, n, pelvis)) m[n].pos.z += pelvisShift;
-    for (int i = 0; i < 2; ++i) {
-        FootSample &f = cache.feet[i];
-        if (!f.valid) continue;
-        Vec hp = V(m[hip[i]].pos), kp = V(m[knee[i]].pos), ap = V(m[foot[i]].pos);
-        Vec target = ap + Vec(0,0,f.offset-pelvisShift), solvedKnee, solvedAnkle;
-        if (std::fabs(f.offset-pelvisShift) < 0.001f) {
-            Vec normal = Vec(0,0,1)*(1.0f-f.blend) + f.filteredNormal*f.blend;
-            Rotation tilt;
-            if (RotationBetween(Vec(0,0,1), normal, tilt))
-                RotateTree(m, m_count, parent, foot[i], ap, tilt);
-            continue;
-        }
-        if (!Solve(hp,kp,ap,target,solvedKnee,solvedAnkle)) {
-            if (pelvisShift != 0.0f) { memcpy(m, m_saved, m_count*sizeof(RwMatrix)); return; }
-            continue;
-        }
-        Rotation upper, lower;
-        if (!RotationBetween(kp-hp, solvedKnee-hp, upper)) {
-            if (pelvisShift != 0.0f) { memcpy(m, m_saved, m_count*sizeof(RwMatrix)); return; }
-            continue;
-        }
-        RotateTree(m, m_count, parent, hip[i], hp, upper);
-        kp = V(m[knee[i]].pos); ap = V(m[foot[i]].pos);
-        if (!RotationBetween(ap-kp, solvedAnkle-kp, lower)) {
-            if (pelvisShift != 0.0f) { memcpy(m, m_saved, m_count*sizeof(RwMatrix)); return; }
-            for (int n = 0; n < m_count; ++n) if (Descendant(parent,n,hip[i])) {
-                m[n] = m_saved[n]; m[n].pos.z += pelvisShift;
-            }
-            continue;
-        }
-        RotateTree(m, m_count, parent, knee[i], kp, lower);
-        Vec normal = Vec(0,0,1)*(1.0f-f.blend) + f.filteredNormal*f.blend;
-        Rotation tilt;
-        if (RotationBetween(Vec(0,0,1), normal, tilt))
-            RotateTree(m, m_count, parent, foot[i], V(m[foot[i]].pos), tilt);
-    }
+    ApplyFeet(m, m_saved, m_count, parent, pelvis, hip, knee, foot, cache.feet, V(ped->GetForward()));
     for (int n = 0; n < m_count; ++n) RwMatrixUpdate(&m[n]);
 }
 

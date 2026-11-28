@@ -175,8 +175,11 @@ attachment or moving surface. Unsupported/non-skinned hierarchies fall back to
 stock animation. The palette is restored after each clump draw; the logical ped
 root, animation state and save layouts are not modified. The implementation uses
 bounded two-link reach, a small visual pelvis offset, contact-weighted foot tilt,
-and time-based smoothing. It holds a fixed 32-entry transient cache and reserves
-two vertical casts per frame for the player, with at most eight further casts
+and time-based smoothing. Near-straight legs use ped-forward as a bend hint,
+and nearby out-of-reach targets are clamped; if a pelvis shift cannot be solved,
+the pose is retried without shifting the pelvis. These changes address plausible
+slope failures but have not yet been verified in gameplay. It holds a fixed
+32-entry transient cache and reserves two vertical casts per frame for the player, with at most eight further casts
 for staggered NPCs; stale samples are rejected. These are **caps, not measured
 Android CPU budgets**. The feature remains experimental until measured and
 visually tested on real devices at 30/60/120 FPS, including slopes, steps,
