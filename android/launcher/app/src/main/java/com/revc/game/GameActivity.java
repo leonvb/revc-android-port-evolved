@@ -27,25 +27,13 @@ import java.io.InputStream;
 import java.io.OutputStream;
 
 /**
- * Actividad principal del juego.
- *
- * Le indica al motor nativo (via el argumento "--dir", que ya soporta en
- * todas las plataformas) que busque los archivos del juego (data/, models/,
- * audio/, anim/, etc.) en una carpeta simple y visible en cualquier
- * explorador de archivos: el almacenamiento interno del dispositivo,
- * carpeta "reVC" (por ej. "Almacenamiento interno/reVC").
- *
- * Evita depender de Android/data/com.revc.game/files o de un OBB, que la
- * mayoría de usuarios no sabe ubicar ni gestionar.
+ * Main game activity. Passes the visible internal-storage game folder to the
+ * native engine using its cross-platform --dir argument, avoiding an OBB or
+ * the less accessible Android/data/com.revc.game/files directory.
  */
 public class GameActivity extends SDLActivity {
 
-    /**
-     * Nombre de la carpeta con los archivos del juego, en la raíz del almacenamiento
-     * interno. Viene de BuildConfig (ver productFlavors en build.gradle) para que
-     * cada edición (standard, longnight, ...) use su propia carpeta sin tocar la
-     * de las demás -- son apps instaladas por separado (applicationId distinto).
-     */
+    /** Game-file folder at the root of internal storage, supplied by BuildConfig. */
     public static final String GAME_FOLDER_NAME = BuildConfig.GAME_FOLDER_NAME;
 
     private static final int REQUEST_LEGACY_STORAGE_PERMISSION = 1001;
@@ -57,17 +45,9 @@ public class GameActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        // Android exige llamar a super.onCreate() siempre, sin importar qué
-        // rama tomemos después (si no, ActivityThread tira
-        // SuperNotCalledException y la app crashea antes de mostrar nada).
-        // SDLActivity.onCreate() carga las libs nativas y prepara la
-        // superficie, pero el hilo nativo (SDLThread, donde arranca
-        // realmente el motor) no se lanza ahí -- se lanza recién en
-        // handleNativeState() cuando la superficie está lista Y onResume()
-        // ya se llamó. Por eso, si falta el permiso, alcanza con hacer
-        // finish() antes de que la activity llegue a onResume(): la
-        // superficie nunca se vuelve válida y el motor nunca llega a
-        // intentar leer archivos que no puede.
+        // Android requires super.onCreate() on every path. SDL loads the native
+        // libraries here, but starts the native thread only after the surface is
+        // ready and onResume() has run. Finish early if storage access is missing.
         super.onCreate(savedInstanceState);
 
         File gameDir = getGameDir();
@@ -77,7 +57,7 @@ public class GameActivity extends SDLActivity {
 
         if (!hasFullStorageAccess()) {
             requestFullStorageAccess();
-            // El usuario reabre la app luego de conceder el permiso.
+            // The user reopens the app after granting access.
             finish();
             return;
         }
@@ -138,24 +118,14 @@ public class GameActivity extends SDLActivity {
 
     @Override
     protected String[] getLibraries() {
-        // El target de CMake se llama "reVC" (mayúscula incluida, ver
-        // /CMakeLists.txt), por lo que el binario resultante es
-        // "libreVC.so". El nombre acá debe coincidir EXACTO: Android es
-        // case-sensitive y System.loadLibrary("revc") jamás encontraría
-        // "libreVC.so".
+        // The CMake target is case-sensitive: reVC produces libreVC.so.
         return new String[]{"SDL2", "openal", "mpg123", "reVC"};
     }
 
     /**
-     * gamecontrollerdb.txt es la base de mapeos de SDL2 para reconocer
-     * mandos físicos (sobre todo Bluetooth genéricos que Android no
-     * identifica como "GameController" de por sí -- sin esta base, SDL2 no
-     * sabe qué botón físico corresponde a cada botón lógico, D-Pad
-     * incluido). No es contenido del juego -- es la base de datos
-     * open-source de SDL (https://github.com/mdqinc/SDL_GameControllerDB,
-     * licencia MIT), así que la empaquetamos en la app y la copiamos sola
-     * a la carpeta del juego si todavía no está, en vez de depender de que
-     * el usuario la traiga junto con sus propios archivos.
+     * Bundle SDL's MIT-licensed controller mapping database so generic
+     * physical gamepads work without the user supplying the file separately.
+     * See https://github.com/mdqinc/SDL_GameControllerDB.
      */
     private void ensureGameControllerDb(File gameDir) {
         File dst = new File(gameDir, "gamecontrollerdb.txt");
@@ -166,9 +136,7 @@ public class GameActivity extends SDLActivity {
             int n;
             while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
         } catch (IOException e) {
-            // No crítico: sin esto, algunos mandos genéricos no se
-            // reconocen, pero el juego sigue funcionando con los que sí
-            // (y con los controles táctiles) igual.
+            // Non-fatal: recognized controllers and touch controls still work.
         }
     }
 
@@ -261,8 +229,8 @@ public class GameActivity extends SDLActivity {
 
     private void requestFullStorageAccess() {
         Toast.makeText(this,
-                "Concedé el permiso \"Todos los archivos\" y volvé a abrir reVC.\n"
-                        + "Copiá los archivos del juego en: Almacenamiento interno/" + GAME_FOLDER_NAME,
+                "Allow access to all files, then reopen reVC.\n"
+                        + "Copy your game files to: Internal storage/" + GAME_FOLDER_NAME,
                 Toast.LENGTH_LONG).show();
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
