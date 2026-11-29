@@ -48,6 +48,10 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      - name: Check mobile UI source contracts
+        working-directory: .
+        run: python3 tests/test_mobile_ui_contract.py
+
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
