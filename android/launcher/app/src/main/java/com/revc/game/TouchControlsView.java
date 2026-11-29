@@ -548,6 +548,10 @@ public class TouchControlsView extends View {
             placeCircle(BTN_DPAD_RIGHT, leftStick.center.x + shR * 2.6f, rowY - shR * 2.2f, shR);
             b(BTN_DPAD_LEFT).label = "←";
             b(BTN_DPAD_RIGHT).label = "→";
+        } else {
+            // D-pad right swaps shoulders only while modern aiming is active.
+            placeCircle(BTN_DPAD_RIGHT, leftStick.center.x + shR * 2.6f, rowY - shR * 2.2f, shR);
+            b(BTN_DPAD_RIGHT).label = "HOMBRO";
         }
 
         // Look behind (R3 -- CPad::GetLookBehindForPed() reads RightShock,
@@ -560,10 +564,8 @@ public class TouchControlsView extends View {
         placeCircle(BTN_R3, faceCx, faceCy - spread - btnR * 1.9f, shR);
         b(BTN_R3).label = "LOOK\nBACK";
 
-        // Select (camera view), top area but clear of the radar (top-left,
-        // see RADAR_LEFT/TOP/WIDTH/HEIGHT in Radar.h -- roughly the left 21%
-        // of the screen). Round, like every other icon button now, instead
-        // of a wide rect the round artwork would get squashed into.
+        // Select (camera view), in the top area. Round, like the other icon
+        // buttons, instead of a wide rect that would squash the artwork.
         float camR = baseRadius * 0.32f;
         float camCx = Math.max(areaLeft + margin + camR, areaLeft + (areaRight - areaLeft) * 0.24f);
         placeCircle(BTN_SELECT, camCx, areaTop + margin + camR, camR);

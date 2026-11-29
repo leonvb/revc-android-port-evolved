@@ -93,6 +93,9 @@ static psGlobalType PsGlobal;
 #include "PCSave.h"
 #include "AnimViewer.h"
 #include "MemoryMgr.h"
+#ifdef MODERN_FEATURES
+#include "ModernConfig.h"
+#endif
 
 #ifdef PS2_MENU
 #include "MemoryCard.h"
@@ -234,7 +237,9 @@ psCameraBeginUpdate(RwCamera *camera)
 void
 psCameraShowRaster(RwCamera *camera)
 {
-#ifdef LEGACY_MENU_OPTIONS
+#ifdef MODERN_FEATURES
+	if (CModernConfig::ShouldWaitVSyncInGameplay() || FrontEndMenuManager.m_bMenuActive)
+#elif defined LEGACY_MENU_OPTIONS
 	if (FrontEndMenuManager.m_PrefsVsync || FrontEndMenuManager.m_bMenuActive)
 #else
 	if (FrontEndMenuManager.m_PrefsFrameLimiter || FrontEndMenuManager.m_bMenuActive)
@@ -2421,8 +2426,12 @@ WinMain(HINSTANCE instance,
 					{
 						GetWindowPlacement(PSGLOBAL(window), &wp);
 						
-						if (wp.showCmd != SW_SHOWMINIMIZED)
-							RsEventHandler(rsFRONTENDIDLE, nil);
+						if (wp.showCmd != SW_SHOWMINIMIZED) {
+#ifdef MODERN_FEATURES
+							if (CModernConfig::ShouldRenderMenuFrame())
+#endif
+								RsEventHandler(rsFRONTENDIDLE, nil);
+						}
 
 #ifdef PS2_MENU
 						if ( !FrontEndMenuManager.m_bMenuActive || TheMemoryCard.m_bWantToLoad )
@@ -2485,10 +2494,16 @@ WinMain(HINSTANCE instance,
 					
 					case GS_PLAYING_GAME:
 					{
+#ifndef MODERN_FEATURES
 						float ms = (float)CTimer::GetCurrentTimeInCycles() / (float)CTimer::GetCyclesPerMillisecond();
+#endif
 						if ( RwInitialised )
 						{
+#ifdef MODERN_FEATURES
+							if (CModernConfig::ShouldRenderFrame())
+#else
 							if (!FrontEndMenuManager.m_PrefsFrameLimiter || (1000.0f / (float)RsGlobal.maxFPS) < ms)
+#endif
 								RsEventHandler(rsIDLE, (void *)TRUE);
 						}
 						break;

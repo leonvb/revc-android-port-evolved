@@ -48,6 +48,10 @@
 #include "Population.h"
 #include "IniFile.h"
 #include "Zones.h"
+#ifdef MODERN_FEATURES
+#include "ModernConfig.h"
+#include "ModernFrameRate.h"
+#endif
 
 #include "crossplatform.h"
 
@@ -575,6 +579,45 @@ bool LoadINISettings()
 	ReadIniIfExists("General", "NoMovies", &gbNoMovies);
 #endif
 
+#ifdef MODERN_FEATURES
+	ReadIniIfExists("Modern", "Preset", &CModernConfig::m_nPreset);
+	ReadIniIfExists("Modern", "MasterEnable", &CModernConfig::m_bMasterEnable);
+	// Parse the canonical and legacy settings strictly before the generic CFO
+	// loader; malformed text must never silently become zero via strtol.
+	mINI::INIMap<std::string> graphicsFps = cfg.get("Graphics");
+	mINI::INIMap<std::string> modernFps = cfg.get("Modern");
+	std::string canonicalFps = graphicsFps.has("FrameRate") ? graphicsFps.get("FrameRate") : "";
+	std::string legacyLimiter = graphicsFps.has("FrameLimiter") ? graphicsFps.get("FrameLimiter") : "";
+	std::string legacyFps = modernFps.has("TargetFPS") ? modernFps.get("TargetFPS") : "";
+	int parsedFps = 0;
+	bool validCanonicalFps = ModernFrameRate::ParseInteger(canonicalFps.c_str(), parsedFps) && ModernFrameRate::Valid(parsedFps);
+	CModernConfig::m_nFrameRate = (int8)ModernFrameRate::Migrate(canonicalFps.c_str(), legacyLimiter.c_str(), legacyFps.c_str());
+	ReadIniIfExists("Modern", "HighFpsPhysicsFix", &CModernConfig::m_bHighFpsPhysicsFix);
+	ReadIniIfExists("Modern", "DrivingStyle", &CModernConfig::m_nDrivingStyle);
+	ReadIniIfExists("Modern", "MidAirControl", &CModernConfig::m_bMidAirControl);
+	ReadIniIfExists("Modern", "GpsRouteMode", &CModernConfig::m_nGpsRouteMode);
+	ReadIniIfExists("Modern", "Autosave", &CModernConfig::m_bAutosave);
+	ReadIniIfExists("Modern", "FastInteriorFades", &CModernConfig::m_bFastInteriorFades);
+	ReadIniIfExists("Modern", "ModernVehicleCam", &CModernConfig::m_bModernVehicleCam);
+	ReadIniIfExists("Modern", "AimMode", &CModernConfig::m_nAimMode);
+	if (!ReadIniIfExists("Modern", "AimMagnetism", &CModernConfig::m_nAimMagnetism))
+		CModernConfig::m_nAimMagnetism = CModernConfig::m_nPreset == MODERN_PRESET_MODERN ?
+			MODERN_MAGNETISM_MEDIUM : MODERN_MAGNETISM_OFF;
+	ReadIniIfExists("Modern", "RightShoulder", &CModernConfig::m_bRightShoulder);
+	ReadIniIfExists("Modern", "WeaponRadioWheels", &CModernConfig::m_bWeaponRadioWheels);
+	ReadIniIfExists("Modern", "VehCamAutoCenterDelay", &CModernConfig::m_fVehCamAutoCenterDelay);
+	ReadIniIfExists("Modern", "HapticsIntensity", &CModernConfig::m_nHapticsIntensity);
+	ReadIniIfExists("Modern", "GyroAimMode", &CModernConfig::m_nGyroAimMode);
+	ReadIniIfExists("Modern", "GyroSensitivity", &CModernConfig::m_fGyroSensitivity);
+	ReadIniIfExists("Modern", "HoldToSprint", &CModernConfig::m_bHoldToSprint);
+	// Preserve On for users upgrading from the former diagnostic mode (2).
+	std::string footIKText = modernFps.has("FootIK") ? modernFps.get("FootIK") : "";
+	CModernConfig::m_bFootIK = CModernConfig::ParseFootIKSetting(footIKText.c_str());
+	ReadIniIfExists("Modern", "Swimming", &CModernConfig::m_bSwimming);
+	ReadIniIfExists("Modern", "LedgeMantling", &CModernConfig::m_bLedgeMantling);
+	ReadIniIfExists("Modern", "MaxMantleHeight", &CModernConfig::m_fMaxMantleHeight);
+#endif
+
 #ifdef CUSTOM_FRONTEND_OPTIONS
 	bool migrate = cfg.get("FrontendOptions").size() != 0;
 	for (int i = 0; i < MENUPAGES; i++) {
@@ -607,6 +650,22 @@ bool LoadINISettings()
 	CPopulation::MaxNumberOfPedsInUse = DEFAULT_MAX_NUMBER_OF_PEDS * CIniFile::PedNumberMultiplier;
 	CPopulation::MaxNumberOfPedsInUseInterior = DEFAULT_MAX_NUMBER_OF_PEDS_INTERIOR * CIniFile::PedNumberMultiplier;
 	CCarCtrl::MaxNumberOfCarsInUse = DEFAULT_MAX_NUMBER_OF_CARS * CIniFile::CarNumberMultiplier;
+#endif
+
+#ifdef MODERN_FEATURES
+	CModernConfig::ApplyFrameRateSettings();
+	int projectedLimiter, projectedTarget;
+	bool legacyInSync = ModernFrameRate::ParseInteger(legacyLimiter.c_str(), projectedLimiter) &&
+		projectedLimiter == (CModernConfig::GetTargetFpsValue() > 0 ? 1 : 0) &&
+		ModernFrameRate::ParseInteger(legacyFps.c_str(), projectedTarget) &&
+		projectedTarget == CModernConfig::m_nFrameRate;
+	if (!validCanonicalFps || !legacyInSync) {
+		// Persist the canonical value and compatible downgrade projections once.
+		StoreIni("Graphics", "FrameRate", CModernConfig::m_nFrameRate);
+		StoreIni("Graphics", "FrameLimiter", (int32)(CModernConfig::GetTargetFpsValue() > 0));
+		StoreIni("Modern", "TargetFPS", CModernConfig::m_nFrameRate);
+		GetIniFile().write(cfg);
+	}
 #endif
 
 	return true;
@@ -645,7 +704,13 @@ void SaveINISettings()
 	StoreIni("Graphics", "VSync", FrontEndMenuManager.m_PrefsVsyncDisp);
 	StoreIni("Graphics", "Trails", CMBlur::BlurOn);
 #endif
+#ifdef MODERN_FEATURES
+	// Write consistent legacy projections for users who downgrade.
+	StoreIni("Graphics", "FrameRate", CModernConfig::m_nFrameRate);
+	StoreIni("Graphics", "FrameLimiter", (int32)(CModernConfig::GetTargetFpsValue() > 0));
+#else
 	StoreIni("Graphics", "FrameLimiter", FrontEndMenuManager.m_PrefsFrameLimiter);
+#endif
 	StoreIni("General", "SkinFile", FrontEndMenuManager.m_PrefsSkinFile, 256);
 	StoreIni("Controller", "Method", FrontEndMenuManager.m_ControlMethod);
 	StoreIni("General", "Language", FrontEndMenuManager.m_PrefsLanguage);
@@ -682,6 +747,31 @@ void SaveINISettings()
 #endif
 #ifdef NO_MOVIES
 	StoreIni("General", "NoMovies", gbNoMovies);
+#endif
+#ifdef MODERN_FEATURES
+	StoreIni("Modern", "Preset", CModernConfig::m_nPreset);
+	StoreIni("Modern", "MasterEnable", CModernConfig::m_bMasterEnable);
+	StoreIni("Modern", "TargetFPS", CModernConfig::m_nFrameRate);
+	StoreIni("Modern", "HighFpsPhysicsFix", CModernConfig::m_bHighFpsPhysicsFix);
+	StoreIni("Modern", "DrivingStyle", CModernConfig::m_nDrivingStyle);
+	StoreIni("Modern", "MidAirControl", CModernConfig::m_bMidAirControl);
+	StoreIni("Modern", "GpsRouteMode", CModernConfig::m_nGpsRouteMode);
+	StoreIni("Modern", "Autosave", CModernConfig::m_bAutosave);
+	StoreIni("Modern", "FastInteriorFades", CModernConfig::m_bFastInteriorFades);
+	StoreIni("Modern", "ModernVehicleCam", CModernConfig::m_bModernVehicleCam);
+	StoreIni("Modern", "AimMode", CModernConfig::m_nAimMode);
+	StoreIni("Modern", "AimMagnetism", CModernConfig::m_nAimMagnetism);
+	StoreIni("Modern", "RightShoulder", CModernConfig::m_bRightShoulder);
+	StoreIni("Modern", "WeaponRadioWheels", CModernConfig::m_bWeaponRadioWheels);
+	StoreIni("Modern", "VehCamAutoCenterDelay", CModernConfig::m_fVehCamAutoCenterDelay);
+	StoreIni("Modern", "HapticsIntensity", CModernConfig::m_nHapticsIntensity);
+	StoreIni("Modern", "GyroAimMode", CModernConfig::m_nGyroAimMode);
+	StoreIni("Modern", "GyroSensitivity", CModernConfig::m_fGyroSensitivity);
+	StoreIni("Modern", "HoldToSprint", CModernConfig::m_bHoldToSprint);
+	StoreIni("Modern", "FootIK", CModernConfig::m_bFootIK);
+	StoreIni("Modern", "Swimming", CModernConfig::m_bSwimming);
+	StoreIni("Modern", "LedgeMantling", CModernConfig::m_bLedgeMantling);
+	StoreIni("Modern", "MaxMantleHeight", CModernConfig::m_fMaxMantleHeight);
 #endif
 #ifdef CUSTOM_FRONTEND_OPTIONS
 	for (int i = 0; i < MENUPAGES; i++) {
@@ -1048,9 +1138,20 @@ DebugMenuPopulate(void)
 #endif
 		DebugMenuAddVarBool8("Render", "Backface Culling", &gBackfaceCulling, nil);
 		DebugMenuAddVarBool8("Render", "PS2 Alpha test Emu", &gPS2alphaTest, nil);
+#ifndef MODERN_FEATURES
 		DebugMenuAddVarBool8("Render", "Frame limiter", &FrontEndMenuManager.m_PrefsFrameLimiter, nil);
-		DebugMenuAddVarBool8("Render", "VSynch", &FrontEndMenuManager.m_PrefsVsync, nil);
 		DebugMenuAddVar("Render", "Max FPS", &RsGlobal.maxFPS, nil, 1, 1, 1000, nil);
+#endif
+		DebugMenuAddVarBool8("Render", "VSynch", &FrontEndMenuManager.m_PrefsVsync, nil);
+#ifdef MODERN_FEATURES
+		static const char *dbgPresets[] = { "Classic", "Modern", "Custom" };
+		e = DebugMenuAddVar("Modern", "Preset", &CModernConfig::m_nPreset, [](){ CModernConfig::ApplyPreset(CModernConfig::m_nPreset); }, 1, MODERN_PRESET_CLASSIC, MODERN_PRESET_CUSTOM, dbgPresets);
+		DebugMenuEntrySetWrap(e, true);
+		DebugMenuAddVarBool8("Modern", "Master Enable", &CModernConfig::m_bMasterEnable, nil);
+		static const char *dbgFps[] = { "30 FPS", "60 FPS", "90 FPS", "120 FPS", "Uncapped" };
+		e = DebugMenuAddVar("Graphics", "Frame rate", &CModernConfig::m_nFrameRate, CModernConfig::ApplyFrameRateSettings, 1, MODERN_FPS_30, MODERN_FPS_NATIVE, dbgFps);
+		DebugMenuEntrySetWrap(e, true);
+#endif
 #ifdef NEW_RENDERER
 		DebugMenuAddVarBool8("Render", "New Renderer", &gbNewRenderer, nil);
 extern bool gbRenderRoads;

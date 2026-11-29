@@ -226,7 +226,7 @@ CStreaming::Init2(void)
 #ifdef FIX_BUGS
 	// do what gta3 does
 	extern size_t _dwMemAvailPhys;
-	ms_memoryAvailable = (_dwMemAvailPhys - 10*MB)/2;
+	ms_memoryAvailable = _dwMemAvailPhys > 10u*MB ? (_dwMemAvailPhys - 10u*MB)/2 : 65u*MB;
 	if(ms_memoryAvailable < 65*MB)
 		ms_memoryAvailable = 65*MB;
 	// A GPU without S3TC (Mali, Xclipse) holds every streamed texture uncompressed
@@ -3087,14 +3087,16 @@ CStreaming::MakeSpaceFor(int32 size)
 #define MB (1024 * 1024)
 	if(ms_memoryAvailable == 0) {
 		extern size_t _dwMemAvailPhys;
-		ms_memoryAvailable = (_dwMemAvailPhys - 10 * MB) / 2;
+		ms_memoryAvailable = _dwMemAvailPhys > 10u * MB ? (_dwMemAvailPhys - 10u * MB) / 2 : 65u * MB;
 		if(ms_memoryAvailable < 65 * MB) ms_memoryAvailable = 65 * MB;
 	}
 #undef MB
 #endif
-	while(ms_memoryUsed >= ms_memoryAvailable - size)
+	// Saturate the target when a single request exceeds the whole budget.
+	size_t target = size > 0 && (size_t)size < ms_memoryAvailable ? ms_memoryAvailable - (size_t)size : (size <= 0 ? ms_memoryAvailable : 0);
+	while(ms_memoryUsed > 0 && ms_memoryUsed >= target)
 		if(!RemoveLeastUsedModel(STREAMFLAGS_20)){
-			DeleteRwObjectsBehindCamera(ms_memoryAvailable - size);
+			DeleteRwObjectsBehindCamera(target);
 			return;
 		}
 }
