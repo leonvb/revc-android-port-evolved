@@ -36,9 +36,6 @@
 #include "Camera.h"
 #include "World.h"
 #include "Ped.h"
-#ifdef MODERN_FEATURES
-#include "PedIK.h"
-#endif
 #include "Font.h"
 #include "Pad.h"
 #include "Hud.h"
@@ -1496,9 +1493,6 @@ Render2dStuff(void)
 	CDarkel::DrawMessages();
 	CGarages::PrintMessages();
 	CPad::PrintErrorMessage();
-#ifdef MODERN_FEATURES
-	CFootIKRenderScope::DrawDiagnostics();
-#endif
 	CFont::DrawFonts();
 #ifndef MASTER
 	COcclusion::Render();

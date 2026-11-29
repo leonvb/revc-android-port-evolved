@@ -255,18 +255,8 @@ estimated clearance retention/reset, an uphill walking probe, smoothing at
 30/60/120 FPS, and walking and stale-sample fallbacks. The source contract checks wiring, not rendering. These do not replace
 in-game visual, lifecycle, collision and performance testing.
 
-The experimental Foot IK selector also offers **Diagnostics**, which runs the
-same IK as On and draws player-only status information. Turn it back to On or
-Off to hide the overlay. In the two foot lines, HIT means 0 not yet sampled,
-1 no building hit, 2 wrong area, 3 rejected normal/height, 4 water and 5
-accepted sample. VALID can still be zero for a stale sample. H is ground height
-relative to the animated ankle, NZ is the normal's vertical component, BASE is
-the estimated ankle clearance, OFF is the smoothed requested offset and BLEND is
-the contact weight. CAL indicates whether BASE was learned from the unmodified
-idle pose on nearly flat ground; before calibration it is a 0.14-unit estimate,
-not a measured shoe sole. MOVED is actual ankle displacement after applying the
-palette; PELVIS is its vertical shift. IDLE PAIR indicates the stable idle,
-two-valid-sample contact policy is active. The walking probe is 0.08 units
-forward, an approximation rather than a real toe contact. Statuses are
-diagnostic evidence, not proof of visible skin deformation.
-The overlay is not displayed while paused and is reset on option changes.
+The feature estimates ankle clearance from the unmodified idle pose on nearly
+flat ground; before calibration it uses a 0.14-unit fallback. The walking probe
+is 0.08 units forward, an approximation rather than a real toe contact. User
+feedback reported the latest placement working well; broader visual and
+performance testing is still needed.

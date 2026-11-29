@@ -17,10 +17,9 @@ assert 'VALIDATE_SIZE(CPedIK, 0x28)' in header
 assert 'int8 CModernConfig::m_bFootIK = 0;' in config
 assert 'modernFps.has("FootIK")' in ini and 'StoreIni("Modern", "FootIK"' in ini
 assert 'FOOT_IK_SELECTOR' in menu and 'FootIKAfterChange' in menu
-assert '"FFI_DBG"' in menu and 'footIKValue <= 2' in ini
-assert 'CFootIKRenderScope::DrawDiagnostics();' in read('src/core/main.cpp')
-assert 'gDiagnosticFrame != CTimer::GetFrameCounter()' in ik
-assert 'm_bFootIK != 2' in ik
+assert 'off_on, 2, false, FootIKAfterChange' in menu
+assert 'ParseFootIKSetting(footIKText.c_str())' in ini
+assert 'FFI_DBG' not in menu and 'DrawDiagnostics' not in ik + header + read('src/core/main.cpp')
 for guard in ('GetIsPaused', 'IsPlayingBack', 'IsCutsceneProcessing', 'bInVehicle',
               'bIsInWater', 'bIsInTheAir', 'bIsStanding', 'm_attachedTo',
               'm_pCurrentPhysSurface', 'IsClumpSkinned', 'rpHANIMHIERARCHYLOCALSPACEMATRICES',

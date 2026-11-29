@@ -389,10 +389,6 @@ CPedIK::ExtractYawAndPitchLocalSkinned(AnimBlendFrameData *node, float *yaw, flo
 #include "RpAnimBlend.h"
 #include "AnimBlendAssociation.h"
 #include "AnimationId.h"
-#include "Font.h"
-#include "Text.h"
-#include "main.h"
-#include <cstdio>
 
 namespace {
 using namespace ModernFootIK;
@@ -406,9 +402,6 @@ struct FootSample {
     Vec normal, samplePos, filteredNormal;
     float offset, blend;
     uint32 sampledAt;
-    // Debug information for the most recent query (no entity pointers retained).
-    int sampleStatus;
-    float sampleHeight, sampleNormalZ;
 };
 struct FootCache {
     int32 handle;
@@ -427,8 +420,6 @@ static uint32 gBudgetFrame = 0;
 static int gNpcQueries = 0;
 static bool gPlayerQueried = false;
 static bool gWasEnabled = false;
-static uint32 gDiagnosticFrame = UINT32_MAX;
-static char gDiagnostic[5][160];
 
 static void Invalidate(const void *clump, bool forget = false) {
     if (!clump) return;
@@ -583,21 +574,16 @@ static FootCache &CacheFor(CPed *ped, int anim, uint32 frame, uint32 now) {
     return c;
 }
 static void SampleGround(FootSample &f, Vec ankle, uint32 now) {
-    f.valid = false; f.sampleStatus = 1; f.sampleHeight = f.sampleNormalZ = 0.0f;
+    f.valid = false;
     CVector from(ankle.x, ankle.y, ankle.z + 0.25f);
     CColPoint hit; CEntity *entity = nil;
     if (!CWorld::ProcessVerticalLine(from, ankle.z-0.35f, hit, entity,
             true, false, false, false, false, false, nil) || !entity) return;
-    f.sampleHeight = hit.point.z - ankle.z; f.sampleNormalZ = hit.normal.z;
-    if (!IsAreaVisible(entity->m_area)) { f.sampleStatus = 2; return; }
+    if (!IsAreaVisible(entity->m_area)) return;
     float water = 0.0f;
     bool hasWater = CWaterLevel::GetWaterLevel(hit.point.x, hit.point.y, hit.point.z + 1.0f, &water, false);
     Vec normal = V(hit.normal);
-    if (!GroundAllowed(normal, ankle.z, hit.point.z, water, hasWater)) {
-        f.sampleStatus = hasWater && water >= hit.point.z - 0.02f ? 4 : 3;
-        return;
-    }
-    f.sampleStatus = 5;
+    if (!GroundAllowed(normal, ankle.z, hit.point.z, water, hasWater)) return;
     f.valid = true; f.ground = hit.point.z; f.normal = normal;
     f.samplePos = ankle; f.sampledAt = now;
 }
@@ -644,78 +630,43 @@ CFootIKRenderScope::CFootIKRenderScope(CPed *ped) : m_matrices(nil), m_count(0)
     }
     gWasEnabled = true;
     if (!ped) return;
-    const bool debugPlayer = CModernConfig::m_bFootIK == 2 && ped->IsPlayer();
-    if (debugPlayer) {
-        gDiagnosticFrame = CTimer::GetFrameCounter();
-        memset(gDiagnostic, 0, sizeof(gDiagnostic));
-        std::snprintf(gDiagnostic[0], sizeof(gDiagnostic[0]), "FOOT IK: CHECKING");
-    }
     if (!ped->m_rwObject || RwObjectGetType(ped->m_rwObject) != rpCLUMP || !ped->bIsVisible ||
         CTimer::GetIsPaused() || CReplay::IsPlayingBack() || CRecordDataForGame::IsPlayingBack() ||
         CCutsceneMgr::IsRunning() || CCutsceneMgr::IsCutsceneProcessing() ||
         ped->bInVehicle || ped->bIsInWater || ped->bIsDrowning || ped->bIsInTheAir ||
         !ped->bIsStanding || ped->m_attachedTo || ped->m_pCurrentPhysSurface ||
         !ped->IsPedInControl() || !CPools::GetPedPool() || !IsClumpSkinned(ped->GetClump())) {
-        if (debugPlayer) {
-            std::snprintf(gDiagnostic[0], sizeof(gDiagnostic[0]), "FOOT IK: STATE GUARD");
-            std::snprintf(gDiagnostic[1], sizeof(gDiagnostic[1]), "STAND %d AIR %d WATER %d VEH %d CONTROL %d",
-                int(ped->bIsStanding), int(ped->bIsInTheAir), int(ped->bIsInWater), int(ped->bInVehicle), int(ped->IsPedInControl()));
-            std::snprintf(gDiagnostic[2], sizeof(gDiagnostic[2]), "SURFACE %d ATTACH %d VISIBLE %d PAUSED %d",
-                int(ped->m_pCurrentPhysSurface != nil), int(ped->m_attachedTo != nil), int(ped->bIsVisible), int(CTimer::GetIsPaused()));
-            std::snprintf(gDiagnostic[3], sizeof(gDiagnostic[3]), "SKIN %d CLUMP %d REPLAY %d CUTSCENE %d",
-                int(ped->m_rwObject && RwObjectGetType(ped->m_rwObject) == rpCLUMP && IsClumpSkinned(ped->GetClump())),
-                int(ped->m_rwObject && RwObjectGetType(ped->m_rwObject) == rpCLUMP),
-                int(CReplay::IsPlayingBack() || CRecordDataForGame::IsPlayingBack()),
-                int(CCutsceneMgr::IsRunning() || CCutsceneMgr::IsCutsceneProcessing()));
-            std::snprintf(gDiagnostic[4], sizeof(gDiagnostic[4]), "DROWNING %d PED POOL %d", int(ped->bIsDrowning), int(CPools::GetPedPool() != nil));
-        }
         Invalidate(ped->m_rwObject); return;
     }
     if ((TheCamera.GetPosition()-ped->GetPosition()).MagnitudeSqr() > 18.0f*18.0f) {
-        if (debugPlayer) std::snprintf(gDiagnostic[0], sizeof(gDiagnostic[0]), "FOOT IK: CAMERA DISTANCE GUARD");
         Invalidate(ped->m_rwObject); return;
     }
     CAnimBlendAssociation *second = nil;
     float secondBlend = 0.0f;
     CAnimBlendAssociation *anim = RpAnimBlendClumpGetMainAssociation(ped->GetClump(), &second, &secondBlend);
     CAnimBlendAssociation *partial = RpAnimBlendClumpGetMainPartialAssociation(ped->GetClump());
-    if (debugPlayer) std::snprintf(gDiagnostic[1], sizeof(gDiagnostic[1]),
-        "ANIM %d BLEND %.2f OTHER %.2f PARTIAL %d %.2f",
-        anim ? int(anim->animId) : -1, anim ? anim->blendAmount : 0.0f, secondBlend,
-        partial ? int(partial->animId) : -1, partial ? partial->blendAmount : 0.0f);
     if (!anim || anim->blendAmount < 0.85f || secondBlend > 0.15f ||
         (partial && partial->blendAmount > 0.15f) ||
         (anim->animId != ANIM_STD_IDLE && anim->animId != ANIM_STD_WALK)) {
-        if (debugPlayer) std::snprintf(gDiagnostic[0], sizeof(gDiagnostic[0]), "FOOT IK: ANIMATION GUARD");
         Invalidate(ped->m_rwObject); return;
     }
     RpHAnimHierarchy *h = GetAnimHierarchyFromSkinClump(ped->GetClump());
     if (!h || h->numNodes <= 0 || h->numNodes > 64 || !HIERNODEINFO(h) ||
         (RpHAnimHierarchyGetFlags(h) & rpHANIMHIERARCHYLOCALSPACEMATRICES)) {
-        if (debugPlayer) std::snprintf(gDiagnostic[0], sizeof(gDiagnostic[0]), "FOOT IK: HIERARCHY %d NODES %d FLAGS %d",
-            int(h != nil), h ? int(h->numNodes) : -1, h ? int(RpHAnimHierarchyGetFlags(h)) : -1);
         Invalidate(ped->m_rwObject); return;
     }
     RwMatrix *m = RpHAnimHierarchyGetMatrixArray(h);
-    if (!m) { if (debugPlayer) std::snprintf(gDiagnostic[0], sizeof(gDiagnostic[0]), "FOOT IK: NO MATRICES"); Invalidate(ped->m_rwObject); return; }
-    int parent[64]; if (!HierarchyParents(h, parent)) { if (debugPlayer) std::snprintf(gDiagnostic[0], sizeof(gDiagnostic[0]), "FOOT IK: HIERARCHY ORDER"); Invalidate(ped->m_rwObject); return; }
+    if (!m) { Invalidate(ped->m_rwObject); return; }
+    int parent[64]; if (!HierarchyParents(h, parent)) { Invalidate(ped->m_rwObject); return; }
     int pelvis = RpHAnimIDGetIndex(h, BONE_pelvis);
     int hip[2] = { RpHAnimIDGetIndex(h, BONE_l_thigh), RpHAnimIDGetIndex(h, BONE_r_thigh) };
     int knee[2] = { RpHAnimIDGetIndex(h, BONE_l_calf), RpHAnimIDGetIndex(h, BONE_r_calf) };
     int foot[2] = { RpHAnimIDGetIndex(h, BONE_l_foot), RpHAnimIDGetIndex(h, BONE_r_foot) };
-    if (pelvis < 0 || pelvis >= h->numNodes) { if (debugPlayer) std::snprintf(gDiagnostic[0], sizeof(gDiagnostic[0]), "FOOT IK: NO PELVIS %d", pelvis); Invalidate(ped->m_rwObject); return; }
+    if (pelvis < 0 || pelvis >= h->numNodes) { Invalidate(ped->m_rwObject); return; }
     for (int i = 0; i < 2; ++i) {
         if (hip[i] < 0 || hip[i] >= h->numNodes || knee[i] < 0 || knee[i] >= h->numNodes ||
             foot[i] < 0 || foot[i] >= h->numNodes || parent[knee[i]] != hip[i] || parent[foot[i]] != knee[i] ||
             !Descendant(parent, hip[i], pelvis) || !Unscaled(m[hip[i]]) || !Unscaled(m[knee[i]]) || !Unscaled(m[foot[i]])) {
-            if (debugPlayer) {
-                std::snprintf(gDiagnostic[0], sizeof(gDiagnostic[0]), "FOOT IK: LEG %d SKELETON GUARD", i);
-                std::snprintf(gDiagnostic[2], sizeof(gDiagnostic[2]), "NODES %d PELVIS %d HIP %d KNEE %d FOOT %d", h->numNodes, pelvis, hip[i], knee[i], foot[i]);
-                if (hip[i] >= 0 && hip[i] < h->numNodes && knee[i] >= 0 && knee[i] < h->numNodes && foot[i] >= 0 && foot[i] < h->numNodes)
-                    std::snprintf(gDiagnostic[3], sizeof(gDiagnostic[3]), "PARENTS %d %d DESC %d UNSCALED %d %d %d",
-                        parent[knee[i]], parent[foot[i]], int(Descendant(parent, hip[i], pelvis)),
-                        int(Unscaled(m[hip[i]])), int(Unscaled(m[knee[i]])), int(Unscaled(m[foot[i]])));
-            }
             Invalidate(ped->m_rwObject); return;
         }
     }
@@ -741,55 +692,13 @@ CFootIKRenderScope::CFootIKRenderScope(CPed *ped) : m_matrices(nil), m_count(0)
         cache.pelvisLimit = Smooth(cache.pelvisLimit, idleSupport ? 0.12f : 0.06f, dt, 12.0f);
         cache.seenFrame = frame;
     }
-    const bool plantedIdle = PlantedIdle(cache.feet, anim->animId == ANIM_STD_IDLE);
-    if (debugPlayer) {
-        std::snprintf(gDiagnostic[0], sizeof(gDiagnostic[0]), "FOOT IK: %s IDLE PAIR %d CAL %d", cache.feet[0].valid || cache.feet[1].valid ? "APPLYING" : "NO VALID GROUND", int(plantedIdle), int(cache.calibrated));
-        for (int i = 0; i < 2; ++i) {
-            const FootSample &f = cache.feet[i];
-            std::snprintf(gDiagnostic[2+i], sizeof(gDiagnostic[2+i]), "%c HIT %d VALID %d H %.2f NZ %.2f BASE %.2f OFF %.2f BLEND %.2f",
-                i ? 'R' : 'L', f.sampleStatus, int(f.valid), f.sampleHeight, f.sampleNormalZ, cache.clearance[i], f.offset, f.blend);
-        }
-        std::snprintf(gDiagnostic[4], sizeof(gDiagnostic[4]), "QUERIED %d FRAME %u", int(query), frame);
-    }
     if (!cache.feet[0].valid && !cache.feet[1].valid) return;
     // Save the entire palette before modifying any matrix. Restore immediately
     // after the clump draw so hit boxes and gameplay queries see the base pose.
     memcpy(m_saved, m, h->numNodes * sizeof(RwMatrix));
     m_matrices = m; m_count = h->numNodes;
     ApplyFeet(m, m_saved, m_count, parent, pelvis, hip, knee, foot, cache.feet, V(ped->GetForward()), cache.pelvisLimit);
-    if (debugPlayer) std::snprintf(gDiagnostic[4], sizeof(gDiagnostic[4]), "MOVED L %.3f R %.3f PELVIS %.3f",
-        Length(V(m[foot[0]].pos)-V(m_saved[foot[0]].pos)), Length(V(m[foot[1]].pos)-V(m_saved[foot[1]].pos)),
-        m[pelvis].pos.z-m_saved[pelvis].pos.z);
     for (int n = 0; n < m_count; ++n) RwMatrixUpdate(&m[n]);
-}
-
-void CFootIKRenderScope::DrawDiagnostics()
-{
-    if (CModernConfig::m_bFootIK != 2 || CTimer::GetIsPaused()) return;
-    CFont::SetPropOn();
-    CFont::SetBackgroundOff();
-    CFont::SetCentreOff();
-    CFont::SetRightJustifyOff();
-    CFont::SetJustifyOff();
-    CFont::SetWrapx(SCREEN_WIDTH - SCREEN_SCALE_X(10.0f));
-    CFont::SetFontStyle(FONT_STANDARD);
-    CFont::SetSlant(0.0f);
-    CFont::SetAlphaFade(255.0f);
-    CFont::SetScale(SCREEN_SCALE_X(0.45f), SCREEN_SCALE_Y(0.8f));
-    CFont::SetColor(CRGBA(255, 255, 255, 255));
-    CFont::SetDropShadowPosition(2);
-    CFont::SetDropColor(CRGBA(0, 0, 0, 255));
-    wchar line[160];
-    if (gDiagnosticFrame != CTimer::GetFrameCounter()) {
-        AsciiToUnicode("FOOT IK: PLAYER NOT RENDERED", line);
-        CFont::PrintString(SCREEN_SCALE_X(12.0f), SCREEN_SCALE_Y(22.0f), line);
-    } else {
-        for (int i = 0; i < 5; ++i) if (gDiagnostic[i][0]) {
-            AsciiToUnicode(gDiagnostic[i], line);
-            CFont::PrintString(SCREEN_SCALE_X(12.0f), SCREEN_SCALE_Y(22.0f + 15.0f*i), line);
-        }
-    }
-    CFont::SetDropShadowPosition(0);
 }
 
 void CFootIKRenderScope::Forget(CPed *ped)
@@ -801,7 +710,6 @@ void CFootIKRenderScope::Reset()
 {
     for (int i = 0; i < 32; ++i) gFeet[i] = FootCache();
     gWasEnabled = false;
-    gDiagnosticFrame = UINT32_MAX;
 }
 
 CFootIKRenderScope::~CFootIKRenderScope()

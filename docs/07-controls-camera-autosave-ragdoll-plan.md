@@ -189,16 +189,16 @@ unmodified idle pose over nearly flat ground, retaining it across animation
 transitions; until then it uses an approximate 0.14-unit fallback. Walking probes
 0.08 units ahead of the ankle to approximate toe support, and a fading swing foot
 does not pull down the pelvis. Neither the clearance nor the probe is a measured
-shoe sole, and two rays cannot establish continuous support across a gap. These
-changes require device validation. It holds a fixed 32-entry transient cache and
-reserves two vertical casts per frame for the player, with at most eight further casts
-for staggered NPCs; stale samples are rejected. A separately selected Diagnostics
-mode overlays the player gate, sampling and palette outcome for troubleshooting;
-On and Off do not display it. These are **caps, not measured
-Android CPU budgets**. The feature remains experimental until measured and
-visually tested on real devices at 30/60/120 FPS, including slopes, steps,
-interiors, water and moving platforms. Host tests cannot establish visual
-correctness, model coverage, contact timing, scene streaming safety or CPU cost.
+shoe sole, and two rays cannot establish continuous support across a gap. The
+user reports the latest version works well after testing the player on a slope
+and flat ground; broader device validation remains outstanding. It holds a fixed
+32-entry transient cache and reserves two vertical casts per frame for the player,
+with at most eight further casts for staggered NPCs; stale samples are rejected.
+These are **caps, not measured Android CPU budgets**. The feature remains
+experimental until measured and visually tested more broadly at 30/60/120 FPS,
+including steps, interiors, water and moving platforms. Host tests cannot
+establish visual correctness, model coverage, contact timing, scene streaming
+safety or CPU cost.
 
 
 - Prototype a post-animation visual IK pass in `src/peds/PedIK.{h,cpp}` and the animation hierarchy update path, without changing `CPedIK`/`CPed` save layouts. Apply after the base pose and before rendering, in the correct local/world space for skinned and non-skinned models. Resolve actual bone IDs and hierarchy order first; gracefully disable when bones/model/animation are unsupported.
