@@ -252,3 +252,14 @@ frame-rate-independent smoothing. The hierarchy test exercises the actual
 traversal, palette rotations and failed-leg pelvis fallback with a synthetic
 skeleton. The source contract checks wiring, not rendering. These do not replace
 in-game visual, lifecycle, collision and performance testing.
+
+The experimental Foot IK selector also offers **Diagnostics**, which runs the
+same IK as On and draws player-only status information. Turn it back to On or
+Off to hide the overlay. In the two foot lines, HIT means 0 not yet sampled,
+1 no building hit, 2 wrong area, 3 rejected normal/height, 4 water and 5
+accepted sample. VALID can still be zero for a stale sample. H is ground height
+relative to the animated ankle, NZ is the normal's vertical component, OFF is
+the smoothed requested offset and BLEND is the contact weight. MOVED is the
+actual ankle displacement after applying the palette; PELVIS is its vertical
+shift. Statuses are diagnostic evidence, not proof of visible skin deformation.
+The overlay is not displayed while paused and is reset on option changes.

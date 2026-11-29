@@ -614,7 +614,7 @@ bool LoadINISettings()
 	int footIKValue;
 	std::string footIKText = modernFps.has("FootIK") ? modernFps.get("FootIK") : "";
 	CModernConfig::m_bFootIK = ModernFrameRate::ParseInteger(footIKText.c_str(), footIKValue) &&
-		footIKValue == 1 ? 1 : 0;
+		footIKValue >= 0 && footIKValue <= 2 ? footIKValue : 0;
 	ReadIniIfExists("Modern", "Swimming", &CModernConfig::m_bSwimming);
 	ReadIniIfExists("Modern", "LedgeMantling", &CModernConfig::m_bLedgeMantling);
 	ReadIniIfExists("Modern", "MaxMantleHeight", &CModernConfig::m_fMaxMantleHeight);

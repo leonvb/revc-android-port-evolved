@@ -203,7 +203,7 @@ CModernConfig::ClampValues()
 	if (m_fGyroSensitivity > 5.0f) m_fGyroSensitivity = 5.0f;
 
 	m_bHoldToSprint = m_bHoldToSprint ? 1 : 0;
-	if (m_bFootIK != 0 && m_bFootIK != 1) m_bFootIK = 0;
+	if (m_bFootIK < 0 || m_bFootIK > 2) m_bFootIK = 0;
 	m_bSwimming = m_bSwimming ? 1 : 0;
 	m_bLedgeMantling = m_bLedgeMantling ? 1 : 0;
 	if (m_fMaxMantleHeight < 0.6f) m_fMaxMantleHeight = 0.6f;

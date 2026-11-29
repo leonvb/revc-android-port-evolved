@@ -79,6 +79,7 @@ public:
     ~CFootIKRenderScope();
     static void Forget(CPed *ped);
     static void Reset();
+    static void DrawDiagnostics();
 private:
     CFootIKRenderScope(const CFootIKRenderScope &);
     CFootIKRenderScope &operator=(const CFootIKRenderScope &);

@@ -115,6 +115,7 @@ const char *modernAimOpts[] = { "FEM_CLS", "FEM_AFR", "FEM_AAS" };
 const char *modernMagnetismOpts[] = { "FEM_OFF", "FAM_LOW", "FAM_MED", "FAM_HIG" };
 const char *modernHapticsOpts[] = { "FEM_OFF", "FEM_SUB", "FEM_FUL" };
 const char *modernGyroOpts[] = { "FEM_OFF", "FEM_GAD", "FEM_ALW" };
+const char *footIKOpts[] = { "FEM_OFF", "FEM_ON", "FFI_DBG" };
 
 void ModernPresetAfterChange(int8 before, int8 after)
 {
@@ -148,7 +149,7 @@ void RestoreDefModern(int8 action)
 	FrontEndMenuManager.SaveSettings();
 }
 
-	#define FOOT_IK_SELECTOR MENUACTION_CFO_SELECT, "FFI_IK", { new CCFOSelect(&CModernConfig::m_bFootIK, nil, nil, off_on, 2, false, FootIKAfterChange) }, 0, 0, MENUALIGN_LEFT,
+	#define FOOT_IK_SELECTOR MENUACTION_CFO_SELECT, "FFI_IK", { new CCFOSelect(&CModernConfig::m_bFootIK, nil, nil, footIKOpts, ARRAY_SIZE(footIKOpts), false, FootIKAfterChange) }, 0, 0, MENUALIGN_LEFT,
 	#define FRAME_RATE_SELECTOR MENUACTION_CFO_SELECT, "FFR_RAT", { new CCFOSelect(&CModernConfig::m_nFrameRate, nil, nil, modernFpsOpts, ARRAY_SIZE(modernFpsOpts), false, ModernTargetFpsAfterChange) }, 0, 0, MENUALIGN_LEFT,
 #else
 	#define FOOT_IK_SELECTOR

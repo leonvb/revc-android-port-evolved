@@ -23,6 +23,12 @@ int main()
 	CModernConfig::m_bFootIK = -1;
 	CModernConfig::ClampValues();
 	assert(CModernConfig::m_bFootIK == 0);
+	CModernConfig::m_bFootIK = 2;
+	CModernConfig::ClampValues();
+	assert(CModernConfig::m_bFootIK == 2); // opt-in diagnostic mode
+	CModernConfig::m_bFootIK = 3;
+	CModernConfig::ClampValues();
+	assert(CModernConfig::m_bFootIK == 0);
 	for (int i = MODERN_FPS_30; i < MODERN_FPS_COUNT; ++i) {
 		CModernConfig::m_nFrameRate = i;
 		CModernConfig::ApplyFrameRateSettings();

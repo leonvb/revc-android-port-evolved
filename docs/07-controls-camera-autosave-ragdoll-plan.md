@@ -180,7 +180,9 @@ and nearby out-of-reach targets are clamped; if a pelvis shift cannot be solved,
 the pose is retried without shifting the pelvis. These changes address plausible
 slope failures but have not yet been verified in gameplay. It holds a fixed
 32-entry transient cache and reserves two vertical casts per frame for the player, with at most eight further casts
-for staggered NPCs; stale samples are rejected. These are **caps, not measured
+for staggered NPCs; stale samples are rejected. A separately selected Diagnostics
+mode overlays the player gate, sampling and palette outcome for troubleshooting;
+On and Off do not display it. These are **caps, not measured
 Android CPU budgets**. The feature remains experimental until measured and
 visually tested on real devices at 30/60/120 FPS, including slopes, steps,
 interiors, water and moving platforms. Host tests cannot establish visual
