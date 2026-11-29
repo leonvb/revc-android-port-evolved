@@ -182,10 +182,16 @@ slope failures but did not resolve the reported problem in gameplay. The player'
 screenshot showed valid ground hits but near-zero downhill contact weight in idle.
 Stable idle now treats both feet as planted when their validated samples have
 similar heights and normals, with a smoothed, bounded 0.12-unit pelvis reach
-allowance; walking retains the original contact fade and 0.06 limit. Two rays do
-not establish continuous support across a gap. This correction still requires
-device validation. It holds a fixed 32-entry transient cache and reserves two
-vertical casts per frame for the player, with at most eight further casts
+allowance; walking uses contact fade and a 0.06 pelvis limit. A subsequent
+flat-ground screenshot showed the old fixed 0.06-unit ankle clearance pushed the
+feet into the floor. The prototype now estimates each foot's clearance from the
+unmodified idle pose over nearly flat ground, retaining it across animation
+transitions; until then it uses an approximate 0.14-unit fallback. Walking probes
+0.08 units ahead of the ankle to approximate toe support, and a fading swing foot
+does not pull down the pelvis. Neither the clearance nor the probe is a measured
+shoe sole, and two rays cannot establish continuous support across a gap. These
+changes require device validation. It holds a fixed 32-entry transient cache and
+reserves two vertical casts per frame for the player, with at most eight further casts
 for staggered NPCs; stale samples are rejected. A separately selected Diagnostics
 mode overlays the player gate, sampling and palette outcome for troubleshooting;
 On and Off do not display it. These are **caps, not measured

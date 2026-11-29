@@ -418,6 +418,8 @@ struct FootCache {
     int anim;
     Vec position;
     float pelvisLimit;
+    float clearance[2];
+    bool calibrated;
     FootSample feet[2];
 };
 static FootCache gFeet[32];
@@ -428,10 +430,17 @@ static bool gWasEnabled = false;
 static uint32 gDiagnosticFrame = UINT32_MAX;
 static char gDiagnostic[5][160];
 
-static void Invalidate(const void *clump) {
+static void Invalidate(const void *clump, bool forget = false) {
     if (!clump) return;
-    for (int i = 0; i < 32; ++i)
-        if (gFeet[i].clump == clump) gFeet[i] = FootCache();
+    for (int i = 0; i < 32; ++i) if (gFeet[i].clump == clump) {
+        if (forget) gFeet[i] = FootCache();
+        else {
+            // Safety gates discard contact state, but retain the model's
+            // estimated flat-ground clearance across animation transitions.
+            gFeet[i].anim = -1;
+            gFeet[i].feet[0] = gFeet[i].feet[1] = FootSample();
+        }
+    }
 }
 
 static Vec V(const RwV3d &v) { return Vec(v.x, v.y, v.z); }
@@ -517,6 +526,8 @@ static void ApplyFeet(RwMatrix *m, const RwMatrix *saved, int count, const int *
     pelvisLimit = std::isfinite(pelvisLimit) ? Clamp(pelvisLimit, 0.06f, 0.12f) : 0.06f;
     float shift = feet[0].valid && feet[1].valid ?
         Clamp(Min(feet[0].offset, feet[1].offset), -pelvisLimit, 0.0f) : 0.0f;
+    // Do not let a swinging or fading-out foot pull the entire body down.
+    shift *= Bound((Min(feet[0].blend, feet[1].blend)-0.2f)/0.6f, 0.0f, 1.0f);
     for (int attempt = 0; attempt < 2; ++attempt) {
         if (attempt) { memcpy(m, saved, count*sizeof(RwMatrix)); shift = 0.0f; }
         for (int n = 0; n < count; ++n) if (Descendant(parents, n, pelvis)) m[n].pos.z += shift;
@@ -539,6 +550,17 @@ static void ApplyFeet(RwMatrix *m, const RwMatrix *saved, int count, const int *
         if (!retry) break;
     }
 }
+static void ResetCache(FootCache &c, bool sameModel, int32 handle, const void *clump,
+                       int model, int anim, uint32 frame) {
+    const bool calibrated = sameModel && c.calibrated;
+    const float left = calibrated ? c.clearance[0] : 0.14f;
+    const float right = calibrated ? c.clearance[1] : 0.14f;
+    c = FootCache(); c.handle = handle; c.clump = clump;
+    c.model = model; c.anim = anim;
+    c.calibrated = calibrated; c.clearance[0] = left; c.clearance[1] = right;
+    c.pelvisLimit = 0.06f; c.seenFrame = frame - 1;
+    c.feet[0].filteredNormal = c.feet[1].filteredNormal = Vec(0,0,1);
+}
 static FootCache &CacheFor(CPed *ped, int anim, uint32 frame, uint32 now) {
     int32 handle = CPools::GetPedRef(ped);
     int slot = -1, oldest = 0;
@@ -552,14 +574,10 @@ static FootCache &CacheFor(CPed *ped, int anim, uint32 frame, uint32 now) {
     if (slot < 0) slot = oldest;
     FootCache &c = gFeet[slot];
     Vec position = V(ped->GetPosition());
-    if (c.handle != handle || c.clump != ped->GetClump() || c.model != ped->GetModelIndex() ||
-        c.anim != anim || frame - c.seenFrame > 4 || now - c.seenTime > 200 ||
+    const bool sameModel = c.handle == handle && c.clump == ped->GetClump() && c.model == ped->GetModelIndex();
+    if (!sameModel || c.anim != anim || frame - c.seenFrame > 4 || now - c.seenTime > 200 ||
         Length(position-c.position) > 1.0f) {
-        c = FootCache(); c.handle = handle; c.clump = ped->GetClump();
-        c.model = ped->GetModelIndex(); c.anim = anim;
-        c.pelvisLimit = 0.06f;
-        c.seenFrame = frame - 1;
-        c.feet[0].filteredNormal = c.feet[1].filteredNormal = Vec(0,0,1);
+        ResetCache(c, sameModel, handle, ped->GetClump(), ped->GetModelIndex(), anim, frame);
     }
     c.position = position; c.seenTime = now;
     return c;
@@ -587,16 +605,25 @@ static bool PlantedIdle(const FootSample *feet, bool idle) {
     return IdleSupport(idle, feet[0].valid, feet[1].valid, feet[0].ground, feet[1].ground,
                        feet[0].normal, feet[1].normal);
 }
-static void UpdateFeet(FootSample *feet, const Vec *ankles, uint32 now, float dt, bool idle) {
+static void UpdateFeet(FootSample *feet, const Vec *ankles, const Vec *probes, uint32 now, float dt,
+                       bool idle, float *clearance, bool &calibrated) {
     // Validate both samples before deciding whether they support a planted idle.
     for (int i = 0; i < 2; ++i)
-        if (now-feet[i].sampledAt > 150 || Length(ankles[i]-feet[i].samplePos) > 0.25f) feet[i].valid = false;
+        if (now-feet[i].sampledAt > 150 || Length(probes[i]-feet[i].samplePos) > 0.25f) feet[i].valid = false;
+    if (FlatClearanceSamples(idle, feet[0].valid, feet[1].valid, feet[0].ground, feet[1].ground,
+                             feet[0].normal, feet[1].normal, ankles[0].z, ankles[1].z)) {
+        for (int i = 0; i < 2; ++i) {
+            float measured = ankles[i].z-feet[i].ground;
+            clearance[i] = calibrated ? Smooth(clearance[i], measured, dt, 1.0f) : measured;
+        }
+        calibrated = true;
+    }
     bool plantedIdle = PlantedIdle(feet, idle);
     for (int i = 0; i < 2; ++i) {
         FootSample &f = feet[i];
-        float weight = f.valid ? ContactWeight(ankles[i].z, f.ground, plantedIdle) : 0.0f;
+        float weight = f.valid ? ContactWeight(ankles[i].z, f.ground, clearance[i], plantedIdle) : 0.0f;
         f.blend = Smooth(f.blend, weight, dt, 12.0f);
-        float goal = f.valid ? Clamp(f.ground + 0.06f - ankles[i].z, -0.18f, 0.18f) * f.blend : 0.0f;
+        float goal = f.valid ? Clamp(f.ground + clearance[i] - ankles[i].z, -0.18f, 0.18f) * f.blend : 0.0f;
         f.offset = Smooth(f.offset, goal, dt, 12.0f);
         Vec normal = f.valid ? f.normal : Vec(0,0,1);
         f.filteredNormal.x = Smooth(f.filteredNormal.x, normal.x, dt, 12.0f);
@@ -698,25 +725,29 @@ CFootIKRenderScope::CFootIKRenderScope(CPed *ped) : m_matrices(nil), m_count(0)
     bool update = cache.seenFrame != frame;
     bool query = update && (ped->IsPlayer() ? !gPlayerQueried :
         ((uint32(cache.handle) + frame) % 4 == 0 && gNpcQueries < 8));
+    const bool walking = anim->animId == ANIM_STD_WALK;
+    Vec ankles[2] = { V(m[foot[0]].pos), V(m[foot[1]].pos) };
+    Vec probes[2] = { GroundProbe(ankles[0], V(ped->GetForward()), walking),
+                      GroundProbe(ankles[1], V(ped->GetForward()), walking) };
     if (query) {
         if (ped->IsPlayer()) gPlayerQueried = true; else gNpcQueries += 2;
-        for (int i = 0; i < 2; ++i) SampleGround(cache.feet[i], V(m[foot[i]].pos), now);
+        for (int i = 0; i < 2; ++i) SampleGround(cache.feet[i], probes[i], now);
     }
     if (update) {
-        Vec ankles[2] = { V(m[foot[0]].pos), V(m[foot[1]].pos) };
         const float dt = CTimer::GetTimeStepInSeconds();
-        UpdateFeet(cache.feet, ankles, now, dt, anim->animId == ANIM_STD_IDLE);
+        UpdateFeet(cache.feet, ankles, probes, now, dt, anim->animId == ANIM_STD_IDLE,
+                   cache.clearance, cache.calibrated);
         const bool idleSupport = PlantedIdle(cache.feet, anim->animId == ANIM_STD_IDLE);
         cache.pelvisLimit = Smooth(cache.pelvisLimit, idleSupport ? 0.12f : 0.06f, dt, 12.0f);
         cache.seenFrame = frame;
     }
     const bool plantedIdle = PlantedIdle(cache.feet, anim->animId == ANIM_STD_IDLE);
     if (debugPlayer) {
-        std::snprintf(gDiagnostic[0], sizeof(gDiagnostic[0]), "FOOT IK: %s IDLE PAIR %d", cache.feet[0].valid || cache.feet[1].valid ? "APPLYING" : "NO VALID GROUND", int(plantedIdle));
+        std::snprintf(gDiagnostic[0], sizeof(gDiagnostic[0]), "FOOT IK: %s IDLE PAIR %d CAL %d", cache.feet[0].valid || cache.feet[1].valid ? "APPLYING" : "NO VALID GROUND", int(plantedIdle), int(cache.calibrated));
         for (int i = 0; i < 2; ++i) {
             const FootSample &f = cache.feet[i];
-            std::snprintf(gDiagnostic[2+i], sizeof(gDiagnostic[2+i]), "%c HIT %d VALID %d H %.2f NZ %.2f OFF %.2f BLEND %.2f",
-                i ? 'R' : 'L', f.sampleStatus, int(f.valid), f.sampleHeight, f.sampleNormalZ, f.offset, f.blend);
+            std::snprintf(gDiagnostic[2+i], sizeof(gDiagnostic[2+i]), "%c HIT %d VALID %d H %.2f NZ %.2f BASE %.2f OFF %.2f BLEND %.2f",
+                i ? 'R' : 'L', f.sampleStatus, int(f.valid), f.sampleHeight, f.sampleNormalZ, cache.clearance[i], f.offset, f.blend);
         }
         std::snprintf(gDiagnostic[4], sizeof(gDiagnostic[4]), "QUERIED %d FRAME %u", int(query), frame);
     }
@@ -763,7 +794,7 @@ void CFootIKRenderScope::DrawDiagnostics()
 
 void CFootIKRenderScope::Forget(CPed *ped)
 {
-    if (ped) Invalidate(ped->m_rwObject);
+    if (ped) Invalidate(ped->m_rwObject, true);
 }
 
 void CFootIKRenderScope::Reset()

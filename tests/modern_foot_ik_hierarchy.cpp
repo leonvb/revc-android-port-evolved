@@ -63,6 +63,7 @@ int main()
     m[5].pos.z = 1.0f; m[6].pos.z = 1.0f; // zero-length upper leg
     FootSample feet[2] = {};
     feet[0].valid = feet[1].valid = true;
+    feet[0].blend = feet[1].blend = 1.0f;
     feet[0].offset = 0.1f; feet[1].offset = -0.09f;
     feet[0].filteredNormal = feet[1].filteredNormal = Vec(0,0,1);
     const int hips[2] = {2,5}, knees[2] = {3,6}, ankles[2] = {4,7};
@@ -86,6 +87,10 @@ int main()
     assert(std::fabs(m[4].pos.z - 0.08f) < 0.0001f);
     assert(std::fabs(Length(V(m[7].pos)-V(m[6].pos))-0.5f) < 0.0001f);
     assert(m[7].pos.z > -0.09f && m[7].pos.z < -0.05f);
+    memcpy(m, before, sizeof(m));
+    feet[0].blend = 0.0f; // a swinging foot must not drag the pelvis down
+    ApplyFeet(m, before, 8, parents, 1, hips, knees, ankles, feet, Vec(0,1,0), 0.06f);
+    assert(m[1].pos.z == before[1].pos.z);
 
     // Regression from player diagnostics: both ground hits succeeded while
     // the downhill idle foot was incorrectly faded out at H=-0.20.
@@ -98,7 +103,8 @@ int main()
         slope[i].filteredNormal = Vec(0,0,1);
     }
     slope[0].ground = -0.11f; slope[1].ground = -0.20f;
-    for (int i = 0; i < 120; ++i) UpdateFeet(slope, animatedAnkles, 1000, 1.0f/60.0f, true);
+    float slopeClearance[2] = {0.06f, 0.06f}; bool slopeCalibrated = false;
+    for (int i = 0; i < 120; ++i) UpdateFeet(slope, animatedAnkles, animatedAnkles, 1000, 1.0f/60.0f, true, slopeClearance, slopeCalibrated);
     assert(PlantedIdle(slope, true));
     assert(slope[0].blend > 0.99f && slope[1].blend > 0.99f);
     assert(std::fabs(slope[0].offset + 0.05f) < 0.001f);
@@ -123,7 +129,7 @@ int main()
     slope[1].valid = false;
     assert(!PlantedIdle(slope, true));
     slope[1].valid = true;
-    UpdateFeet(slope, animatedAnkles, 1200, 1.0f/60.0f, true);
+    UpdateFeet(slope, animatedAnkles, animatedAnkles, 1200, 1.0f/60.0f, true, slopeClearance, slopeCalibrated);
     assert(!slope[0].valid && !slope[1].valid && !PlantedIdle(slope, true));
 
     const int fps[] = {30, 60, 120};
@@ -137,9 +143,11 @@ int main()
             idle[i].normal = walk[i].normal = Vec(0, 0.39191836f, 0.92f);
             idle[i].ground = walk[i].ground = i ? -0.20f : -0.11f;
         }
+        float idleClearance[2] = {0.06f, 0.06f}, walkClearance[2] = {0.06f, 0.06f};
+        bool idleCalibrated = false, walkCalibrated = false;
         for (int i = 0; i < fps[rate]; ++i) {
-            UpdateFeet(idle, animatedAnkles, 1000, 1.0f/fps[rate], true);
-            UpdateFeet(walk, animatedAnkles, 1000, 1.0f/fps[rate], false);
+            UpdateFeet(idle, animatedAnkles, animatedAnkles, 1000, 1.0f/fps[rate], true, idleClearance, idleCalibrated);
+            UpdateFeet(walk, animatedAnkles, animatedAnkles, 1000, 1.0f/fps[rate], false, walkClearance, walkCalibrated);
         }
         idleOffset[rate] = idle[1].offset;
         walkOffset[rate] = walk[1].offset;
@@ -147,6 +155,53 @@ int main()
         assert(walk[1].blend == 0 && walkOffset[rate] == 0);
     }
     assert(std::fabs(idleOffset[0] - idleOffset[2]) < 0.0001f);
+
+    // The user's flat-ground screenshot had ankle clearances of 0.18 and 0.14.
+    // Learning the base pose must leave both feet at their stock idle height.
+    FootCache calibrated = {};
+    ResetCache(calibrated, false, 123, &h, 7, 3, 1);
+    Vec flatAnkles[2] = {Vec(0,0,0.18f), Vec(0.4f,0,0.14f)};
+    for (int i = 0; i < 2; ++i) {
+        calibrated.feet[i].valid = true;
+        calibrated.feet[i].sampledAt = 1000;
+        calibrated.feet[i].samplePos = flatAnkles[i];
+        calibrated.feet[i].normal = Vec(0,0,1);
+        calibrated.feet[i].filteredNormal = Vec(0,0,1);
+    }
+    for (int i = 0; i < 60; ++i)
+        UpdateFeet(calibrated.feet, flatAnkles, flatAnkles, 1000, 1.0f/60.0f, true,
+                   calibrated.clearance, calibrated.calibrated);
+    assert(calibrated.calibrated);
+    assert(std::fabs(calibrated.clearance[0]-0.18f) < 0.0001f);
+    assert(std::fabs(calibrated.clearance[1]-0.14f) < 0.0001f);
+    assert(std::fabs(calibrated.feet[0].offset) < 0.0001f && std::fabs(calibrated.feet[1].offset) < 0.0001f);
+    ResetCache(calibrated, true, 123, &h, 7, 0, 2);
+    assert(calibrated.calibrated && std::fabs(calibrated.clearance[0]-0.18f) < 0.0001f);
+    assert(!calibrated.feet[0].valid && !calibrated.feet[1].valid);
+
+    // Walking uphill: the forward probes see higher ground, so a planted
+    // leading foot is raised, while a truly lifted foot still fades out.
+    Vec walkProbes[2] = {GroundProbe(flatAnkles[0], Vec(0,1,0), true), GroundProbe(flatAnkles[1], Vec(0,1,0), true)};
+    for (int i = 0; i < 2; ++i) {
+        calibrated.feet[i].valid = true; calibrated.feet[i].sampledAt = 1000;
+        calibrated.feet[i].samplePos = walkProbes[i];
+        calibrated.feet[i].normal = Vec(0,-0.39191836f,0.92f);
+        calibrated.feet[i].ground = 0.08f;
+    }
+    for (int i = 0; i < 60; ++i)
+        UpdateFeet(calibrated.feet, flatAnkles, walkProbes, 1000, 1.0f/60.0f, false,
+                   calibrated.clearance, calibrated.calibrated);
+    assert(calibrated.feet[0].offset > 0.075f && calibrated.feet[1].offset > 0.075f);
+    assert(ContactWeight(0.40f, 0.08f, 0.14f, false) == 0.0f);
+    ResetCache(calibrated, false, 123, &h, 8, 3, 3);
+    assert(!calibrated.calibrated && std::fabs(calibrated.clearance[0]-0.14f) < 0.0001f);
+
+    // Safety invalidation keeps only calibration; destruction must forget it.
+    gFeet[0] = calibrated; gFeet[0].calibrated = true; gFeet[0].feet[0].valid = true;
+    Invalidate(&h);
+    assert(gFeet[0].calibrated && !gFeet[0].feet[0].valid && gFeet[0].anim == -1);
+    Invalidate(&h, true);
+    assert(!gFeet[0].clump && !gFeet[0].calibrated);
 
     nodes[0].flags = rpHANIMPOPPARENTMATRIX;
     nodes[1].flags = rpHANIMPOPPARENTMATRIX;

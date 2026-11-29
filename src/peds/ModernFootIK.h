@@ -72,10 +72,27 @@ inline bool IdleSupport(bool idle, bool leftValid, bool rightValid,
         Finite(leftNormal) && Finite(rightNormal) &&
         std::fabs(leftGround-rightGround) <= 0.18f && Dot(leftNormal, rightNormal) >= 0.90f;
 }
-inline float ContactWeight(float ankleZ, float groundZ, bool plantedIdle = false) {
-    // Ground distance alone misclassifies a planted idle foot on a slope as a
-    // swinging foot. Keep the original height-based fade for locomotion.
-    return plantedIdle ? 1.0f : Bound((groundZ + 0.20f - ankleZ)/0.12f, 0.0f, 1.0f);
+inline float ContactWeight(float ankleZ, float groundZ, float clearance, bool plantedIdle = false) {
+    // Compare against the estimated ankle-to-ground clearance, not an assumed
+    // shoe size. A genuinely lifted walking foot still fades out.
+    return plantedIdle ? 1.0f : Bound((groundZ + clearance + 0.14f - ankleZ)/0.12f, 0.0f, 1.0f);
+}
+inline bool FlatClearanceSamples(bool idle, bool leftValid, bool rightValid,
+                                 float leftGround, float rightGround, Vec leftNormal, Vec rightNormal,
+                                 float leftAnkle, float rightAnkle) {
+    const float left = leftAnkle-leftGround, right = rightAnkle-rightGround;
+    return idle && leftValid && rightValid && Finite(leftNormal) && Finite(rightNormal) &&
+        std::isfinite(left) && std::isfinite(right) && std::isfinite(leftGround) && std::isfinite(rightGround) &&
+        leftNormal.z >= 0.998f && rightNormal.z >= 0.998f &&
+        std::fabs(leftGround-rightGround) <= 0.01f &&
+        left >= 0.07f && left <= 0.25f && right >= 0.07f && right <= 0.25f;
+}
+inline Vec GroundProbe(Vec ankle, Vec forward, bool walking) {
+    // A modest forward probe better anticipates uphill ground under the toe.
+    // It is still only an approximation of the actual animated sole shape.
+    forward.z = 0.0f;
+    if (!walking || !Normalize(forward)) return ankle;
+    return ankle + forward*0.08f;
 }
 inline float Smooth(float value, float target, float dt, float rate) {
     if (!std::isfinite(value) || !std::isfinite(target) || !std::isfinite(dt) || dt <= 0.0f) return value;
