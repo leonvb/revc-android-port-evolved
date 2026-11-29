@@ -43,6 +43,10 @@ jobs:
           python3 tests/test_frontend_text_fallback.py
           python3 tests/test_modern_frame_rate_contract.py
           python3 tests/test_modern_foot_ik_contract.py
+          c++ -std=c++11 -Wall -Wextra -Werror -fsanitize=undefined tests/ragdoll_spike/spike.cpp -o /tmp/ragdoll_spike
+          for hz in 30 60 120; do for impact in 0 1; do /tmp/ragdoll_spike 1 "$hz" "$impact"; done; done
+          for hz in 30 60 120; do for stall in 0 1; do /tmp/ragdoll_spike 1 "$hz" 1 1 "$stall"; done; done
+          /tmp/ragdoll_spike 32 60 0
           c++ -std=c++11 -Wall -Wextra -Werror -fsanitize=undefined tests/modern_foot_ik.cpp -o /tmp/modern_foot_ik
           /tmp/modern_foot_ik
           c++ -std=c++11 -Wall -Wextra -Werror -fsanitize=undefined tests/modern_frame_rate.cpp -o /tmp/modern_frame_rate

@@ -260,3 +260,10 @@ flat ground; before calibration it uses a 0.14-unit fallback. The walking probe
 is 0.08 units forward, an approximation rather than a real toe contact. User
 feedback reported the latest placement working well; broader visual and
 performance testing is still needed.
+
+### Ragdoll feasibility spike (not gameplay code)
+
+The standalone custom solver sanity checks and optional Bullet comparison are
+in [ragdoll_spike/README.md](ragdoll_spike/README.md). The measured findings,
+no-go decision and untested gates are in
+[the feasibility report](../docs/08-ragdoll-feasibility.md).

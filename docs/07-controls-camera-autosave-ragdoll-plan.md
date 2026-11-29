@@ -208,6 +208,11 @@ safety or CPU cost.
 
 ## M7 — GTA IV-inspired ragdoll: feasibility, integration and staged rollout
 
+**M7a outcome: no-go for production or M7b integration at present.** The
+standalone comparative spike and its untested gates are documented in
+[the feasibility report](08-ragdoll-feasibility.md). Stock animations remain
+unchanged; no solver or dependency is integrated into the game.
+
 **Risk: high.** First produce a feasibility spike with a measurable prototype before choosing a library. Compare a small bounded in-engine articulated solver against a suitable cross-platform, permissively licensed rigid-body library. Audit size, build systems (Android NDK, Switch, Windows, desktop), license distribution, collision integration, performance, determinism and maintenance. No proprietary GTA IV/Euphoria assets or technology. If no option meets those constraints, document the blocker and retain stock animations rather than ship an unsafe imitation.
 
 1. **Foundation:** model a limited per-ped skeleton (pelvis, torso, head, limbs) using bodies/constraints mapped to existing bones; initialize velocities from the animated pose. Fixed-step simulation with bounded substeps and clamped impulses, stable joints and simplified world/vehicle contacts. Define single ownership of the root: logical `CPed` stays coherent with the simulated pelvis/collision, and physics must not apply damage, impulses or collision twice. Broad phase, culling, sleeping and a fixed active-body/ped budget are mandatory.
