@@ -31,6 +31,9 @@ long _dwOperatingSystemVersion;
 #include "AnimViewer.h"
 #include "Font.h"
 #include "MemoryMgr.h"
+#ifdef MODERN_FEATURES
+#include "ModernConfig.h"
+#endif
 
 #if defined ANDROID
 #include <jni.h>
@@ -136,10 +139,12 @@ psCameraBeginUpdate(RwCamera *camera)
 void
 psCameraShowRaster(RwCamera *camera)
 {
-#ifdef LEGACY_MENU_OPTIONS
+#ifdef MODERN_FEATURES
+    if (CModernConfig::ShouldWaitVSyncInGameplay() || FrontEndMenuManager.m_bMenuActive)
+#elif defined LEGACY_MENU_OPTIONS
     if (FrontEndMenuManager.m_PrefsVsync || FrontEndMenuManager.m_bMenuActive)
 #else
-        if (FrontEndMenuManager.m_PrefsFrameLimiter || FrontEndMenuManager.m_bMenuActive)
+    if (FrontEndMenuManager.m_PrefsFrameLimiter || FrontEndMenuManager.m_bMenuActive)
 #endif
         RwCameraShowRaster(camera, PSGLOBAL(window), rwRASTERFLIPWAITVSYNC);
     else
@@ -333,10 +338,12 @@ psInitialize(void)
 
 #ifndef __APPLE__
     struct sysinfo systemInfo;
-    sysinfo(&systemInfo);
-    _dwMemAvailPhys = systemInfo.freeram;
-    debug("Physical memory size %u\n", systemInfo.totalram);
-    debug("Available physical memory %u\n", systemInfo.freeram);
+    if (sysinfo(&systemInfo) == 0)
+        _dwMemAvailPhys = (size_t)Min((uint64)systemInfo.freeram * systemInfo.mem_unit, (uint64)SIZE_MAX);
+    else
+        _dwMemAvailPhys = 0;
+    debug("Available physical memory %zu bytes\n", _dwMemAvailPhys);
+
 #else
     uint64_t size = 0;
 	uint64_t page_size = 0;
@@ -1690,8 +1697,12 @@ main(int argc, char *argv[])
 
                     case GS_FRONTEND:
                     {
-                        if(!WindowIconified)
-                            RsEventHandler(rsFRONTENDIDLE, nil);
+                        if(!WindowIconified) {
+#ifdef MODERN_FEATURES
+                            if (CModernConfig::ShouldRenderMenuFrame())
+#endif
+                                RsEventHandler(rsFRONTENDIDLE, nil);
+                        }
 
 #ifdef PS2_MENU
                         if ( !FrontEndMenuManager.m_bMenuActive || TheMemoryCard.m_bWantToLoad )
@@ -1754,10 +1765,16 @@ main(int argc, char *argv[])
 
                     case GS_PLAYING_GAME:
                     {
+#ifndef MODERN_FEATURES
                         float ms = (float)CTimer::GetCurrentTimeInCycles() / (float)CTimer::GetCyclesPerMillisecond();
+#endif
                         if ( RwInitialised )
                         {
+#ifdef MODERN_FEATURES
+                            if (CModernConfig::ShouldRenderFrame())
+#else
                             if (!FrontEndMenuManager.m_PrefsFrameLimiter || (1000.0f / (float)RsGlobal.maxFPS) < ms)
+#endif
                                 RsEventHandler(rsIDLE, (void *)TRUE);
                         }
                         break;
@@ -1899,10 +1916,14 @@ RwV2d rightStickPos;
 // once a real gamepad takes over pad 0 -- gamepad1 is exactly the
 // SDL_GameController CaptureTouchPad()'s caller (CapturePad() below) yields
 // to when one is actually connected.
+bool AndroidPhysicalControllerConnected()
+{
+    return gamepad1 != nullptr && SDL_GameControllerGetAttached(gamepad1);
+}
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_revc_game_TouchControlsView_nativeIsControllerConnected(JNIEnv *env, jobject obj)
 {
-    return gamepad1 != nullptr && SDL_GameControllerGetAttached(gamepad1);
+    return AndroidPhysicalControllerConnected();
 }
 
 // Feeds the on-screen touch controls (TouchControls.cpp/TouchControlsView.java)
@@ -2034,19 +2055,24 @@ void CapturePad(RwInt32 padID)
     ControlsManager.m_NewState.id = joyId;
     ControlsManager.m_NewState.isGamepad = true; // SDL_IsGameController(joyId);
 
+#if defined(MODERN_FEATURES) && defined(GTA_PC_CONTROLS)
+    const bool hasTriggers = SDL_GameControllerGetBindForAxis(gamepad, SDL_CONTROLLER_AXIS_TRIGGERLEFT).bindType != SDL_CONTROLLER_BINDTYPE_NONE &&
+        SDL_GameControllerGetBindForAxis(gamepad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT).bindType != SDL_CONTROLLER_BINDTYPE_NONE;
+    const float leftTrigger = SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) / 32767.0f;
+    const float rightTrigger = SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) / 32767.0f;
+    const bool modernPedals = hasTriggers && WindowFocused && !WindowIconified && CPad::WantsModernVehiclePedals();
+    // Do not send the same trigger to old remappable look/weapon actions
+    // when it is being used as a pedal.
+    ControlsManager.m_NewState.mappedButtons[15] = !modernPedals && leftTrigger > 0.1f;
+    ControlsManager.m_NewState.mappedButtons[16] = !modernPedals && rightTrigger > 0.1f;
+#else
     if (ControlsManager.m_NewState.isGamepad) {
-        // TRIGGERLEFT/RIGHT are in range 0..32767, which needs to be converted to -1 (released) .. 1 (pressed)
         float lt = (SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) - 16384.0) / 16384.0;
         float rt = (SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) - 16384.0) / 16384.0;
-
-        // glfw returns 0.0 for non-existent axises(which is bullocks) so we treat it as deadzone, and keep value of previous frame.
-        // otherwise if this axis is present, -1 = released, 1 = pressed
-        if (lt != 0.0f)
-            ControlsManager.m_NewState.mappedButtons[15] = lt > -0.8f;
-
-        if (rt != 0.0f)
-            ControlsManager.m_NewState.mappedButtons[16] = rt > -0.8f;
+        if (lt != 0.0f) ControlsManager.m_NewState.mappedButtons[15] = lt > -0.8f;
+        if (rt != 0.0f) ControlsManager.m_NewState.mappedButtons[16] = rt > -0.8f;
     }
+#endif
     // TODO? L2-R2 axes(not buttons-that's fine) on joysticks that don't have SDL gamepad mapping AREN'T handled, and I think it's impossible to do without mapping.
 
     if (ControlsManager.m_bFirstCapture == true) {
@@ -2080,6 +2106,9 @@ void CapturePad(RwInt32 padID)
             bs.padID = 1;
 
         CPad *pad = CPad::GetPad(bs.padID);
+#if defined(MODERN_FEATURES) && defined(GTA_PC_CONTROLS)
+        if (modernPedals) pad->SetModernVehiclePedals(leftTrigger, rightTrigger);
+#endif
 
         if (Abs(leftStickPos.x)  > ControlsManager.m_lStickDeadzone)
             pad->PCTempJoyState.LeftStickX	= (int32)(leftStickPos.x  * 128.0f * ControlsManager.m_lStickSensX);

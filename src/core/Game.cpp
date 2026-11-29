@@ -1,4 +1,8 @@
 #include "common.h"
+#ifdef MODERN_FEATURES
+#include "GpsRoute.h"
+#include "ModernWheels.h"
+#endif
 #include "platform.h"
 
 #include "Game.h"
@@ -590,6 +594,9 @@ bool CGame::Initialise(const char* datFile)
 
 bool CGame::ShutDown(void)
 {
+#ifdef MODERN_FEATURES
+	CModernWheels::Reset();
+#endif
 #ifdef USE_TEXTURE_POOL
 	_TexturePoolsUnknown(false);
 #endif
@@ -738,6 +745,10 @@ void CGame::ReloadIPLs(void)
 
 void CGame::ShutDownForRestart(void)
 {
+#ifdef MODERN_FEATURES
+	CGpsRoute::Reset();
+	CModernWheels::Reset();
+#endif
 #ifdef USE_TEXTURE_POOL
 	_TexturePoolsUnknown(false);
 #endif
@@ -854,6 +865,9 @@ void CGame::Process(void)
 
 	if (!CCutsceneMgr::IsCutsceneProcessing() && !CTimer::GetIsCodePaused())
 		FrontEndMenuManager.Process();
+#ifdef MODERN_FEATURES
+	CModernWheels::Update();
+#endif
 
 	CTheZones::Update();
 #ifdef SECUROM
@@ -947,6 +961,9 @@ void CGame::Process(void)
 		if (!CReplay::IsPlayingBack())
 			CGameLogic::Update();
 		CBridge::Update();
+#ifdef MODERN_FEATURES
+		CGpsRoute::Update();
+#endif
 		CCoronas::DoSunAndMoon();
 		CCoronas::Update();
 		CShadows::UpdateStaticShadows();

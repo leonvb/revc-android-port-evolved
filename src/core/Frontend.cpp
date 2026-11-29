@@ -35,6 +35,10 @@
 #include "FileLoader.h"
 #include "User.h"
 #include "sampman.h"
+#ifdef MODERN_FEATURES
+#include "ModernConfig.h"
+#include "GpsRoute.h"
+#endif
 
 // Similar story to Hud.cpp:
 // Game has colors inlined in code.
@@ -3171,6 +3175,11 @@ CMenuManager::LoadSettings()
 		LoadINIControllerSettings();
 	}
 #endif
+#ifdef MODERN_FEATURES
+	// Also establish defaults when no INI exists (the legacy binary settings
+	// file is not the canonical source in Modern builds).
+	CModernConfig::ApplyFrameRateSettings();
+#endif
 
 #ifdef FIX_BUGS
 	TheCamera.m_fMouseAccelVertical = TheCamera.m_fMouseAccelHorzntl + 0.0005f;
@@ -4932,6 +4941,11 @@ CMenuManager::ProcessUserInput(uint8 goDown, uint8 goUp, uint8 optionSelected, u
 					m_PrefsShowLegends = true;
 					m_PrefsVsyncDisp = true;
 					m_PrefsFrameLimiter = true;
+#ifdef MODERN_FEATURES
+					CModernConfig::m_bFootIK = 0;
+					CModernConfig::m_nFrameRate = MODERN_FPS_30;
+					CModernConfig::ApplyFrameRateSettings();
+#endif
 					m_PrefsRadarMode = 0;
 					m_PrefsShowHud = true;
 					m_nDisplayVideoMode = m_nPrefsVideoMode;
@@ -5235,6 +5249,9 @@ CMenuManager::ProcessOnOffMenuOptions()
 		break;
 	case MENUACTION_FRAMELIMIT:
 		m_PrefsFrameLimiter = !m_PrefsFrameLimiter;
+#ifdef MODERN_FEATURES
+		CModernConfig::ApplyFrameRateSettings();
+#endif
 		SaveSettings();
 		break;
 	case MENUACTION_TRAILS:
@@ -5869,6 +5886,10 @@ CMenuManager::PrintMap(void)
 			m_fMapCenterX + m_fMapSize, m_fMapCenterY + m_fMapSize), CRGBA(255, 255, 255, FadeIn(255)));
 	}
 
+#ifdef MODERN_FEATURES
+	CGpsRoute::Update();
+	CGpsRoute::Draw(true);
+#endif
 	CRadar::DrawBlips();
 	if (m_PrefsShowLegends) {
 		CFont::SetWrapx(MENU_X_RIGHT_ALIGNED(40.0f));

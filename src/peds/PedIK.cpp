@@ -373,3 +373,347 @@ CPedIK::ExtractYawAndPitchLocalSkinned(AnimBlendFrameData *node, float *yaw, flo
 	ExtractYawAndPitchLocal(mat, yaw, pitch);
 	RwMatrixDestroy(mat);
 }
+
+#ifdef MODERN_FEATURES
+#include "ModernFootIK.h"
+#include "ModernConfig.h"
+#include "World.h"
+#include "ColPoint.h"
+#include "WaterLevel.h"
+#include "Game.h"
+#include "Timer.h"
+#include "Pools.h"
+#include "CutsceneMgr.h"
+#include "Replay.h"
+#include "Record.h"
+#include "RpAnimBlend.h"
+#include "AnimBlendAssociation.h"
+#include "AnimationId.h"
+
+namespace {
+using namespace ModernFootIK;
+
+// Fixed storage and hard query budget: two queries reserved for the player,
+// and up to four NPCs (eight queries) per rendered frame. NPCs are staggered.
+// No references to entities are retained or dereferenced by the cache.
+struct FootSample {
+    bool valid;
+    float ground;
+    Vec normal, samplePos, filteredNormal;
+    float offset, blend;
+    uint32 sampledAt;
+};
+struct FootCache {
+    int32 handle;
+    int model;
+    const void *clump;
+    uint32 seenFrame, seenTime;
+    int anim;
+    Vec position;
+    float pelvisLimit;
+    float clearance[2];
+    bool calibrated;
+    FootSample feet[2];
+};
+static FootCache gFeet[32];
+static uint32 gBudgetFrame = 0;
+static int gNpcQueries = 0;
+static bool gPlayerQueried = false;
+static bool gWasEnabled = false;
+
+static void Invalidate(const void *clump, bool forget = false) {
+    if (!clump) return;
+    for (int i = 0; i < 32; ++i) if (gFeet[i].clump == clump) {
+        if (forget) gFeet[i] = FootCache();
+        else {
+            // Safety gates discard contact state, but retain the model's
+            // estimated flat-ground clearance across animation transitions.
+            gFeet[i].anim = -1;
+            gFeet[i].feet[0] = gFeet[i].feet[1] = FootSample();
+        }
+    }
+}
+
+static Vec V(const RwV3d &v) { return Vec(v.x, v.y, v.z); }
+static RwV3d R(Vec v) { RwV3d out = {v.x, v.y, v.z}; return out; }
+static bool Descendant(const int *parents, int index, int ancestor) {
+    for (int i = index; i >= 0; i = parents[i]) if (i == ancestor) return true;
+    return false;
+}
+
+static bool HierarchyParents(RpHAnimHierarchy *h, int *parents) {
+    int stack[64], top = 0, parent = -1;
+    stack[top++] = -1;
+    for (int i = 0; i < h->numNodes; ++i) {
+        parents[i] = parent;
+        int flags = HIERNODEINFO(h)[i].flags;
+        if (flags & rpHANIMPUSHPARENTMATRIX) {
+            if (top >= 64) return false;
+            stack[top++] = parent;
+        }
+        parent = i;
+        if (flags & rpHANIMPOPPARENTMATRIX) {
+            if (top <= 0) return false;
+            parent = stack[--top];
+        }
+    }
+    return true;
+}
+
+static bool Unscaled(const RwMatrix &m) {
+    const Vec a = V(m.right), b = V(m.up), c = V(m.at);
+    return Finite(a) && Finite(b) && Finite(c) && Finite(V(m.pos)) &&
+        std::fabs(Dot(a,a)-1.0f) < 0.08f && std::fabs(Dot(b,b)-1.0f) < 0.08f &&
+        std::fabs(Dot(c,c)-1.0f) < 0.08f && std::fabs(Dot(a,b)) < 0.08f &&
+        std::fabs(Dot(a,c)) < 0.08f && std::fabs(Dot(b,c)) < 0.08f &&
+        Dot(Cross(a,b),c) > 0.92f;
+}
+
+struct Rotation { Vec axis; float cosine, sine; };
+static bool RotationBetween(Vec from, Vec to, Rotation &r) {
+    if (!Normalize(from) || !Normalize(to)) return false;
+    r.cosine = Clamp(Dot(from,to), -1.0f, 1.0f);
+    Vec cross = Cross(from,to);
+    r.sine = Length(cross);
+    if (r.cosine < 0.0f) return false; // no sudden 90+ degree joint flips
+    if (r.sine < 1.0e-5f) { r.axis = Vec(0,0,1); r.cosine = 1; r.sine = 0; return true; }
+    r.axis = cross*(1.0f/r.sine);
+    return true;
+}
+static Vec Rotate(Vec v, const Rotation &r) {
+    return v*r.cosine + Cross(r.axis,v)*r.sine + r.axis*(Dot(r.axis,v)*(1.0f-r.cosine));
+}
+static void RotateTree(RwMatrix *m, int count, const int *parents, int root, Vec pivot, const Rotation &r) {
+    for (int i = 0; i < count; ++i) if (Descendant(parents, i, root)) {
+        m[i].right = R(Rotate(V(m[i].right), r));
+        m[i].up = R(Rotate(V(m[i].up), r));
+        m[i].at = R(Rotate(V(m[i].at), r));
+        m[i].pos = R(pivot + Rotate(V(m[i].pos)-pivot, r));
+    }
+}
+// Preflight both rotations before changing any matrices. A failed leg leaves
+// its palette untouched; an unreachable target may be clamped by Solve.
+static bool ApplyLeg(RwMatrix *m, int count, const int *parents, int hip, int knee,
+                     int foot, Vec target, Vec bendHint) {
+    Vec hp = V(m[hip].pos), kp = V(m[knee].pos), ap = V(m[foot].pos);
+    Vec solvedKnee, solvedAnkle;
+    if (!Solve(hp, kp, ap, target, solvedKnee, solvedAnkle, bendHint)) return false;
+    Rotation upper, lower;
+    if (!RotationBetween(kp-hp, solvedKnee-hp, upper)) return false;
+    Vec rotatedKnee = hp + Rotate(kp-hp, upper);
+    Vec rotatedAnkle = hp + Rotate(ap-hp, upper);
+    if (!RotationBetween(rotatedAnkle-rotatedKnee, solvedAnkle-rotatedKnee, lower)) return false;
+    RotateTree(m, count, parents, hip, hp, upper);
+    RotateTree(m, count, parents, knee, rotatedKnee, lower);
+    return true;
+}
+// If either leg cannot support a pelvis shift, retry from the original pose
+// without moving the pelvis so a bad leg cannot suppress the other one.
+static void ApplyFeet(RwMatrix *m, const RwMatrix *saved, int count, const int *parents,
+                      int pelvis, const int *hip, const int *knee, const int *foot,
+                      const FootSample *feet, Vec bendHint, float pelvisLimit) {
+    // The higher idle allowance is eased in and out by the cache. Even if the
+    // limit is corrupt, never shift the visual pelvis by more than 0.12.
+    pelvisLimit = std::isfinite(pelvisLimit) ? Clamp(pelvisLimit, 0.06f, 0.12f) : 0.06f;
+    float shift = feet[0].valid && feet[1].valid ?
+        Clamp(Min(feet[0].offset, feet[1].offset), -pelvisLimit, 0.0f) : 0.0f;
+    // Do not let a swinging or fading-out foot pull the entire body down.
+    shift *= Bound((Min(feet[0].blend, feet[1].blend)-0.2f)/0.6f, 0.0f, 1.0f);
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        if (attempt) { memcpy(m, saved, count*sizeof(RwMatrix)); shift = 0.0f; }
+        for (int n = 0; n < count; ++n) if (Descendant(parents, n, pelvis)) m[n].pos.z += shift;
+        bool retry = false;
+        for (int i = 0; i < 2; ++i) {
+            const FootSample &f = feet[i];
+            if (!f.valid) continue;
+            Vec ap = V(m[foot[i]].pos);
+            Vec target = ap + Vec(0,0,f.offset-shift);
+            if (std::fabs(f.offset-shift) >= 0.001f &&
+                !ApplyLeg(m, count, parents, hip[i], knee[i], foot[i], target, bendHint)) {
+                if (shift != 0.0f) { retry = true; break; }
+                continue;
+            }
+            Vec normal = Vec(0,0,1)*(1.0f-f.blend) + f.filteredNormal*f.blend;
+            Rotation tilt;
+            if (RotationBetween(Vec(0,0,1), normal, tilt))
+                RotateTree(m, count, parents, foot[i], V(m[foot[i]].pos), tilt);
+        }
+        if (!retry) break;
+    }
+}
+static void ResetCache(FootCache &c, bool sameModel, int32 handle, const void *clump,
+                       int model, int anim, uint32 frame) {
+    const bool calibrated = sameModel && c.calibrated;
+    const float left = calibrated ? c.clearance[0] : 0.14f;
+    const float right = calibrated ? c.clearance[1] : 0.14f;
+    c = FootCache(); c.handle = handle; c.clump = clump;
+    c.model = model; c.anim = anim;
+    c.calibrated = calibrated; c.clearance[0] = left; c.clearance[1] = right;
+    c.pelvisLimit = 0.06f; c.seenFrame = frame - 1;
+    c.feet[0].filteredNormal = c.feet[1].filteredNormal = Vec(0,0,1);
+}
+static FootCache &CacheFor(CPed *ped, int anim, uint32 frame, uint32 now) {
+    int32 handle = CPools::GetPedRef(ped);
+    int slot = -1, oldest = 0;
+    uint32 age = 0;
+    for (int i = 0; i < 32; ++i) {
+        if (gFeet[i].clump && gFeet[i].handle == handle && gFeet[i].clump == ped->GetClump()) { slot = i; break; }
+        uint32 elapsed = frame - gFeet[i].seenFrame;
+        if (!gFeet[i].clump) { oldest = i; age = UINT32_MAX; }
+        else if (elapsed > age) { oldest = i; age = elapsed; }
+    }
+    if (slot < 0) slot = oldest;
+    FootCache &c = gFeet[slot];
+    Vec position = V(ped->GetPosition());
+    const bool sameModel = c.handle == handle && c.clump == ped->GetClump() && c.model == ped->GetModelIndex();
+    if (!sameModel || c.anim != anim || frame - c.seenFrame > 4 || now - c.seenTime > 200 ||
+        Length(position-c.position) > 1.0f) {
+        ResetCache(c, sameModel, handle, ped->GetClump(), ped->GetModelIndex(), anim, frame);
+    }
+    c.position = position; c.seenTime = now;
+    return c;
+}
+static void SampleGround(FootSample &f, Vec ankle, uint32 now) {
+    f.valid = false;
+    CVector from(ankle.x, ankle.y, ankle.z + 0.25f);
+    CColPoint hit; CEntity *entity = nil;
+    if (!CWorld::ProcessVerticalLine(from, ankle.z-0.35f, hit, entity,
+            true, false, false, false, false, false, nil) || !entity) return;
+    if (!IsAreaVisible(entity->m_area)) return;
+    float water = 0.0f;
+    bool hasWater = CWaterLevel::GetWaterLevel(hit.point.x, hit.point.y, hit.point.z + 1.0f, &water, false);
+    Vec normal = V(hit.normal);
+    if (!GroundAllowed(normal, ankle.z, hit.point.z, water, hasWater)) return;
+    f.valid = true; f.ground = hit.point.z; f.normal = normal;
+    f.samplePos = ankle; f.sampledAt = now;
+}
+static bool PlantedIdle(const FootSample *feet, bool idle) {
+    return IdleSupport(idle, feet[0].valid, feet[1].valid, feet[0].ground, feet[1].ground,
+                       feet[0].normal, feet[1].normal);
+}
+static void UpdateFeet(FootSample *feet, const Vec *ankles, const Vec *probes, uint32 now, float dt,
+                       bool idle, float *clearance, bool &calibrated) {
+    // Validate both samples before deciding whether they support a planted idle.
+    for (int i = 0; i < 2; ++i)
+        if (now-feet[i].sampledAt > 150 || Length(probes[i]-feet[i].samplePos) > 0.25f) feet[i].valid = false;
+    if (FlatClearanceSamples(idle, feet[0].valid, feet[1].valid, feet[0].ground, feet[1].ground,
+                             feet[0].normal, feet[1].normal, ankles[0].z, ankles[1].z)) {
+        for (int i = 0; i < 2; ++i) {
+            float measured = ankles[i].z-feet[i].ground;
+            clearance[i] = calibrated ? Smooth(clearance[i], measured, dt, 1.0f) : measured;
+        }
+        calibrated = true;
+    }
+    bool plantedIdle = PlantedIdle(feet, idle);
+    for (int i = 0; i < 2; ++i) {
+        FootSample &f = feet[i];
+        float weight = f.valid ? ContactWeight(ankles[i].z, f.ground, clearance[i], plantedIdle) : 0.0f;
+        f.blend = Smooth(f.blend, weight, dt, 12.0f);
+        float goal = f.valid ? Clamp(f.ground + clearance[i] - ankles[i].z, -0.18f, 0.18f) * f.blend : 0.0f;
+        f.offset = Smooth(f.offset, goal, dt, 12.0f);
+        Vec normal = f.valid ? f.normal : Vec(0,0,1);
+        f.filteredNormal.x = Smooth(f.filteredNormal.x, normal.x, dt, 12.0f);
+        f.filteredNormal.y = Smooth(f.filteredNormal.y, normal.y, dt, 12.0f);
+        f.filteredNormal.z = Smooth(f.filteredNormal.z, normal.z, dt, 12.0f);
+    }
+}
+}
+
+CFootIKRenderScope::CFootIKRenderScope(CPed *ped) : m_matrices(nil), m_count(0)
+{
+    if (!CModernConfig::m_bFootIK) {
+        if (gWasEnabled) {
+            for (int i = 0; i < 32; ++i) gFeet[i] = FootCache();
+            gWasEnabled = false;
+        }
+        return;
+    }
+    gWasEnabled = true;
+    if (!ped) return;
+    if (!ped->m_rwObject || RwObjectGetType(ped->m_rwObject) != rpCLUMP || !ped->bIsVisible ||
+        CTimer::GetIsPaused() || CReplay::IsPlayingBack() || CRecordDataForGame::IsPlayingBack() ||
+        CCutsceneMgr::IsRunning() || CCutsceneMgr::IsCutsceneProcessing() ||
+        ped->bInVehicle || ped->bIsInWater || ped->bIsDrowning || ped->bIsInTheAir ||
+        !ped->bIsStanding || ped->m_attachedTo || ped->m_pCurrentPhysSurface ||
+        !ped->IsPedInControl() || !CPools::GetPedPool() || !IsClumpSkinned(ped->GetClump())) {
+        Invalidate(ped->m_rwObject); return;
+    }
+    if ((TheCamera.GetPosition()-ped->GetPosition()).MagnitudeSqr() > 18.0f*18.0f) {
+        Invalidate(ped->m_rwObject); return;
+    }
+    CAnimBlendAssociation *second = nil;
+    float secondBlend = 0.0f;
+    CAnimBlendAssociation *anim = RpAnimBlendClumpGetMainAssociation(ped->GetClump(), &second, &secondBlend);
+    CAnimBlendAssociation *partial = RpAnimBlendClumpGetMainPartialAssociation(ped->GetClump());
+    if (!anim || anim->blendAmount < 0.85f || secondBlend > 0.15f ||
+        (partial && partial->blendAmount > 0.15f) ||
+        (anim->animId != ANIM_STD_IDLE && anim->animId != ANIM_STD_WALK)) {
+        Invalidate(ped->m_rwObject); return;
+    }
+    RpHAnimHierarchy *h = GetAnimHierarchyFromSkinClump(ped->GetClump());
+    if (!h || h->numNodes <= 0 || h->numNodes > 64 || !HIERNODEINFO(h) ||
+        (RpHAnimHierarchyGetFlags(h) & rpHANIMHIERARCHYLOCALSPACEMATRICES)) {
+        Invalidate(ped->m_rwObject); return;
+    }
+    RwMatrix *m = RpHAnimHierarchyGetMatrixArray(h);
+    if (!m) { Invalidate(ped->m_rwObject); return; }
+    int parent[64]; if (!HierarchyParents(h, parent)) { Invalidate(ped->m_rwObject); return; }
+    int pelvis = RpHAnimIDGetIndex(h, BONE_pelvis);
+    int hip[2] = { RpHAnimIDGetIndex(h, BONE_l_thigh), RpHAnimIDGetIndex(h, BONE_r_thigh) };
+    int knee[2] = { RpHAnimIDGetIndex(h, BONE_l_calf), RpHAnimIDGetIndex(h, BONE_r_calf) };
+    int foot[2] = { RpHAnimIDGetIndex(h, BONE_l_foot), RpHAnimIDGetIndex(h, BONE_r_foot) };
+    if (pelvis < 0 || pelvis >= h->numNodes) { Invalidate(ped->m_rwObject); return; }
+    for (int i = 0; i < 2; ++i) {
+        if (hip[i] < 0 || hip[i] >= h->numNodes || knee[i] < 0 || knee[i] >= h->numNodes ||
+            foot[i] < 0 || foot[i] >= h->numNodes || parent[knee[i]] != hip[i] || parent[foot[i]] != knee[i] ||
+            !Descendant(parent, hip[i], pelvis) || !Unscaled(m[hip[i]]) || !Unscaled(m[knee[i]]) || !Unscaled(m[foot[i]])) {
+            Invalidate(ped->m_rwObject); return;
+        }
+    }
+    const uint32 frame = CTimer::GetFrameCounter(), now = CTimer::GetTimeInMillisecondsPauseMode();
+    if (frame != gBudgetFrame) { gBudgetFrame = frame; gNpcQueries = 0; gPlayerQueried = false; }
+    FootCache &cache = CacheFor(ped, anim->animId, frame, now);
+    bool update = cache.seenFrame != frame;
+    bool query = update && (ped->IsPlayer() ? !gPlayerQueried :
+        ((uint32(cache.handle) + frame) % 4 == 0 && gNpcQueries < 8));
+    const bool walking = anim->animId == ANIM_STD_WALK;
+    Vec ankles[2] = { V(m[foot[0]].pos), V(m[foot[1]].pos) };
+    Vec probes[2] = { GroundProbe(ankles[0], V(ped->GetForward()), walking),
+                      GroundProbe(ankles[1], V(ped->GetForward()), walking) };
+    if (query) {
+        if (ped->IsPlayer()) gPlayerQueried = true; else gNpcQueries += 2;
+        for (int i = 0; i < 2; ++i) SampleGround(cache.feet[i], probes[i], now);
+    }
+    if (update) {
+        const float dt = CTimer::GetTimeStepInSeconds();
+        UpdateFeet(cache.feet, ankles, probes, now, dt, anim->animId == ANIM_STD_IDLE,
+                   cache.clearance, cache.calibrated);
+        const bool idleSupport = PlantedIdle(cache.feet, anim->animId == ANIM_STD_IDLE);
+        cache.pelvisLimit = Smooth(cache.pelvisLimit, idleSupport ? 0.12f : 0.06f, dt, 12.0f);
+        cache.seenFrame = frame;
+    }
+    if (!cache.feet[0].valid && !cache.feet[1].valid) return;
+    // Save the entire palette before modifying any matrix. Restore immediately
+    // after the clump draw so hit boxes and gameplay queries see the base pose.
+    memcpy(m_saved, m, h->numNodes * sizeof(RwMatrix));
+    m_matrices = m; m_count = h->numNodes;
+    ApplyFeet(m, m_saved, m_count, parent, pelvis, hip, knee, foot, cache.feet, V(ped->GetForward()), cache.pelvisLimit);
+    for (int n = 0; n < m_count; ++n) RwMatrixUpdate(&m[n]);
+}
+
+void CFootIKRenderScope::Forget(CPed *ped)
+{
+    if (ped) Invalidate(ped->m_rwObject, true);
+}
+
+void CFootIKRenderScope::Reset()
+{
+    for (int i = 0; i < 32; ++i) gFeet[i] = FootCache();
+    gWasEnabled = false;
+}
+
+CFootIKRenderScope::~CFootIKRenderScope()
+{
+    if (m_matrices) memcpy(m_matrices, m_saved, m_count * sizeof(RwMatrix));
+}
+#endif // MODERN_FEATURES

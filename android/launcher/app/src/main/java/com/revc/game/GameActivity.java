@@ -12,6 +12,8 @@ import android.os.Environment;
 import android.provider.Settings;
 import android.widget.Toast;
 
+import android.view.Display;
+import android.view.Surface;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 
@@ -27,29 +29,18 @@ import java.io.InputStream;
 import java.io.OutputStream;
 
 /**
- * Actividad principal del juego.
- *
- * Le indica al motor nativo (via el argumento "--dir", que ya soporta en
- * todas las plataformas) que busque los archivos del juego (data/, models/,
- * audio/, anim/, etc.) en una carpeta simple y visible en cualquier
- * explorador de archivos: el almacenamiento interno del dispositivo,
- * carpeta "reVC" (por ej. "Almacenamiento interno/reVC").
- *
- * Evita depender de Android/data/com.revc.game/files o de un OBB, que la
- * mayoría de usuarios no sabe ubicar ni gestionar.
+ * Main game activity. Passes the visible internal-storage game folder to the
+ * native engine using its cross-platform --dir argument, avoiding an OBB or
+ * the less accessible Android/data/com.revc.game/files directory.
  */
 public class GameActivity extends SDLActivity {
 
-    /**
-     * Nombre de la carpeta con los archivos del juego, en la raíz del almacenamiento
-     * interno. Viene de BuildConfig (ver productFlavors en build.gradle) para que
-     * cada edición (standard, longnight, ...) use su propia carpeta sin tocar la
-     * de las demás -- son apps instaladas por separado (applicationId distinto).
-     */
+    /** Game-file folder at the root of internal storage, supplied by BuildConfig. */
     public static final String GAME_FOLDER_NAME = BuildConfig.GAME_FOLDER_NAME;
 
     private static final int REQUEST_LEGACY_STORAGE_PERMISSION = 1001;
     private boolean missingGameFiles = false;
+    private volatile int requestedRefreshRateHz = 30;
 
     public static File getGameDir() {
         return new File(Environment.getExternalStorageDirectory(), GAME_FOLDER_NAME);
@@ -57,17 +48,9 @@ public class GameActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        // Android exige llamar a super.onCreate() siempre, sin importar qué
-        // rama tomemos después (si no, ActivityThread tira
-        // SuperNotCalledException y la app crashea antes de mostrar nada).
-        // SDLActivity.onCreate() carga las libs nativas y prepara la
-        // superficie, pero el hilo nativo (SDLThread, donde arranca
-        // realmente el motor) no se lanza ahí -- se lanza recién en
-        // handleNativeState() cuando la superficie está lista Y onResume()
-        // ya se llamó. Por eso, si falta el permiso, alcanza con hacer
-        // finish() antes de que la activity llegue a onResume(): la
-        // superficie nunca se vuelve válida y el motor nunca llega a
-        // intentar leer archivos que no puede.
+        // Android requires super.onCreate() on every path. SDL loads the native
+        // libraries here, but starts the native thread only after the surface is
+        // ready and onResume() has run. Finish early if storage access is missing.
         super.onCreate(savedInstanceState);
 
         File gameDir = getGameDir();
@@ -77,7 +60,7 @@ public class GameActivity extends SDLActivity {
 
         if (!hasFullStorageAccess()) {
             requestFullStorageAccess();
-            // El usuario reabre la app luego de conceder el permiso.
+            // The user reopens the app after granting access.
             finish();
             return;
         }
@@ -120,6 +103,7 @@ public class GameActivity extends SDLActivity {
         if (missingGameFiles) {
             return;
         }
+        applyDisplayRefreshRate(requestedRefreshRateHz);
         super.resumeNativeThread();
     }
 
@@ -128,7 +112,118 @@ public class GameActivity extends SDLActivity {
         if (missingGameFiles) {
             return;
         }
+        if (hasFocus) {
+            applyDisplayRefreshRate(requestedRefreshRateHz);
+        }
         super.onWindowFocusChanged(hasFocus);
+    }
+
+    /**
+     * Called from C++ (CJavaWrapper::SetTargetRefreshRate) on the SDL thread
+     * whenever the user changes Frame rate in reVC settings.
+     * fps <= 0 hints a high display refresh; gameplay has no software cap.
+     * Android and the display may choose a different mode.
+     */
+    public void setTargetRefreshRate(final int fps) {
+        requestedRefreshRateHz = fps;
+        runOnUiThread(() -> applyDisplayRefreshRate(requestedRefreshRateHz));
+    }
+
+    private void applyDisplayRefreshRate(int targetFps) {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+
+        Display display = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                ? getDisplay()
+                : getWindowManager().getDefaultDisplay();
+
+        float chosenHz = (targetFps > 0) ? (float) targetFps : 0.0f;
+        int bestModeId = 0;
+
+        if (display != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Display.Mode currentMode = display.getMode();
+            Display.Mode[] modes = display.getSupportedModes();
+            if (currentMode != null && modes != null && modes.length > 0) {
+                int curW = currentMode.getPhysicalWidth();
+                int curH = currentMode.getPhysicalHeight();
+
+                if (targetFps <= 0) {
+                    // Native mode: select highest refresh rate matching current physical resolution.
+                    float maxHz = 0.0f;
+                    for (Display.Mode m : modes) {
+                        if (m.getPhysicalWidth() == curW && m.getPhysicalHeight() == curH) {
+                            if (m.getRefreshRate() > maxHz) {
+                                maxHz = m.getRefreshRate();
+                                bestModeId = m.getModeId();
+                            }
+                        }
+                    }
+                    chosenHz = maxHz;
+                } else {
+                    // Prefer an exact or integer-multiple refresh mode (e.g. 60 Hz or 120 Hz for 60 FPS,
+                    // 120 Hz or 60 Hz for 30 FPS) so frame pacing is judder-free on LTPO panels.
+                    float bestScore = Float.MAX_VALUE;
+                    for (Display.Mode m : modes) {
+                        if (m.getPhysicalWidth() != curW || m.getPhysicalHeight() != curH) {
+                            continue;
+                        }
+                        float hz = m.getRefreshRate();
+                        float directDiff = Math.abs(hz - targetFps);
+                        float score;
+                        if (directDiff < 1.5f) {
+                            // Exact panel refresh match (e.g. 60 Hz for 60 FPS, 120 Hz for 120 FPS)
+                            score = directDiff;
+                        } else if (hz >= targetFps) {
+                            int mult = Math.round(hz / (float) targetFps);
+                            if (mult >= 1 && Math.abs(hz - (targetFps * mult)) < 2.0f) {
+                                // Clean integer multiple (e.g. 60 Hz for 30 FPS -> mult=2)
+                                score = 10.0f + mult;
+                            } else {
+                                score = 100.0f + (hz - targetFps);
+                            }
+                        } else {
+                            // Lower than requested FPS: only pick if nothing >= targetFps exists
+                            score = 1000.0f + (targetFps - hz);
+                        }
+
+                        if (score < bestScore) {
+                            bestScore = score;
+                            bestModeId = m.getModeId();
+                            chosenHz = hz;
+                        }
+                    }
+                }
+            }
+        }
+
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        boolean changed = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && bestModeId != 0 && lp.preferredDisplayModeId != bestModeId) {
+            lp.preferredDisplayModeId = bestModeId;
+            changed = true;
+        }
+        if (chosenHz > 0.0f && Math.abs(lp.preferredRefreshRate - chosenHz) > 0.1f) {
+            lp.preferredRefreshRate = chosenHz;
+            changed = true;
+        }
+        if (changed) {
+            getWindow().setAttributes(lp);
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mSurface != null) {
+            Surface surface = mSurface.getNativeSurface();
+            if (surface != null && surface.isValid()) {
+                float surfaceFps = (targetFps > 0) ? (float) targetFps : 0.0f;
+                int compatibility = (targetFps > 0)
+                        ? Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
+                        : Surface.FRAME_RATE_COMPATIBILITY_DEFAULT;
+                try {
+                    surface.setFrameRate(surfaceFps, compatibility);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
     }
 
     @Override
@@ -138,24 +233,14 @@ public class GameActivity extends SDLActivity {
 
     @Override
     protected String[] getLibraries() {
-        // El target de CMake se llama "reVC" (mayúscula incluida, ver
-        // /CMakeLists.txt), por lo que el binario resultante es
-        // "libreVC.so". El nombre acá debe coincidir EXACTO: Android es
-        // case-sensitive y System.loadLibrary("revc") jamás encontraría
-        // "libreVC.so".
+        // The CMake target is case-sensitive: reVC produces libreVC.so.
         return new String[]{"SDL2", "openal", "mpg123", "reVC"};
     }
 
     /**
-     * gamecontrollerdb.txt es la base de mapeos de SDL2 para reconocer
-     * mandos físicos (sobre todo Bluetooth genéricos que Android no
-     * identifica como "GameController" de por sí -- sin esta base, SDL2 no
-     * sabe qué botón físico corresponde a cada botón lógico, D-Pad
-     * incluido). No es contenido del juego -- es la base de datos
-     * open-source de SDL (https://github.com/mdqinc/SDL_GameControllerDB,
-     * licencia MIT), así que la empaquetamos en la app y la copiamos sola
-     * a la carpeta del juego si todavía no está, en vez de depender de que
-     * el usuario la traiga junto con sus propios archivos.
+     * Bundle SDL's MIT-licensed controller mapping database so generic
+     * physical gamepads work without the user supplying the file separately.
+     * See https://github.com/mdqinc/SDL_GameControllerDB.
      */
     private void ensureGameControllerDb(File gameDir) {
         File dst = new File(gameDir, "gamecontrollerdb.txt");
@@ -166,9 +251,7 @@ public class GameActivity extends SDLActivity {
             int n;
             while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
         } catch (IOException e) {
-            // No crítico: sin esto, algunos mandos genéricos no se
-            // reconocen, pero el juego sigue funcionando con los que sí
-            // (y con los controles táctiles) igual.
+            // Non-fatal: recognized controllers and touch controls still work.
         }
     }
 
@@ -261,8 +344,8 @@ public class GameActivity extends SDLActivity {
 
     private void requestFullStorageAccess() {
         Toast.makeText(this,
-                "Concedé el permiso \"Todos los archivos\" y volvé a abrir reVC.\n"
-                        + "Copiá los archivos del juego en: Almacenamiento interno/" + GAME_FOLDER_NAME,
+                "Allow access to all files, then reopen reVC.\n"
+                        + "Copy your game files to: Internal storage/" + GAME_FOLDER_NAME,
                 Toast.LENGTH_LONG).show();
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
