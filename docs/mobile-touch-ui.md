@@ -21,7 +21,8 @@ assets in both landscape orientations:
 - Check menu, on-foot, vehicle and cutscene controls on bright and dark scenes;
   verify English labels are legible at default and minimum editor size.
 - Press and release each control, including multitouch, and verify the visible
-  pressed feedback, aiming, look-behind, drive-by look, pause and cutscene skip.
+  pressed feedback, aiming, shoulder swap in Modern aim mode, look-behind,
+  drive-by look, pause and cutscene skip.
 - Use the gear, drag/resize/reset controls, restart the app and verify existing
   saved layouts persist. Check left and right camera cutouts and a tablet or
   unusually wide screen.

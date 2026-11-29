@@ -26,6 +26,7 @@ class MobileUIContract(unittest.TestCase):
         for body, button, label in [
             (cutscene, "CROSS", "SKIP"), (menu, "TRIANGLE", "BACK"),
             (foot, "L3", "CROUCH"), (foot, "R3", r"LOOK\nBACK"),
+            (foot, "DPAD_RIGHT", "SHOULDER"),
             (vehicle, "L2", r"LOOK\nLEFT"), (vehicle, "R2", r"LOOK\nRIGHT"),
             (vehicle, "R3", r"SIDE\nMISSION"),
         ]:

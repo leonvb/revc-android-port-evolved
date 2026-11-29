@@ -551,7 +551,7 @@ public class TouchControlsView extends View {
         } else {
             // D-pad right swaps shoulders only while modern aiming is active.
             placeCircle(BTN_DPAD_RIGHT, leftStick.center.x + shR * 2.6f, rowY - shR * 2.2f, shR);
-            b(BTN_DPAD_RIGHT).label = "HOMBRO";
+            b(BTN_DPAD_RIGHT).label = "SHOULDER";
         }
 
         // Look behind (R3 -- CPad::GetLookBehindForPed() reads RightShock,

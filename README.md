@@ -54,13 +54,14 @@ had never been connected, so it did not work in practice:
   controls the right-stick camera, the final fix changes only the aiming check rather than changing it globally.
 - **Saving did not work.** The save directory (`userfiles`) was never created because `StorageRootBuffer` was
   unset and the constructed path was missing a `/`.
-- **The minimap covered the movement stick.** On Android it was moved from the bottom-left to the top-left.
+- **The minimap covered the movement stick.** An earlier Android change moved it to the top-left; the modern
+  branch subsequently restored the original bottom-left radar position.
 - **Touch buttons overlapped** in several layouts because of incorrect spacing, and long labels spilled into
   neighboring controls.
 - **Controls could be hidden by a camera cutout** on either side in landscape. The actual `DisplayCutout` safe
   area is now used to position them.
 - **Pausing while driving was impossible.** The Start button was missing from the vehicle layout.
-- **The camera button overlapped the minimap and appeared oval.** It was moved away from the radar and made round.
+- **The camera button overlapped the minimap and appeared oval.** Its position was adjusted and it was made round.
 - **The standard app used unnecessary memory.** Raised engine pool limits (`NUMBUILDINGS` and `NUMDUMMIES` in
   `config.h`) for mods such as GTA Long Night are conditional on `LONGNIGHT_POOLS`, so the standard app uses the
   original values.
