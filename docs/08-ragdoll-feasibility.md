@@ -27,8 +27,9 @@ above a static plane; radius 0.12, nominal link length 0.5, gravity 9.81, ten
 solver iterations. No dynamic-dynamic contact (including self-contact); groups
 are separated. Bodies never sleep. A second case adds initial velocity (5, 0,
 -12) units/s. Each run simulates 10 seconds with a constant step at 30, 60 or
-120 Hz. These are **solver step rates, not render FPS**: no accumulator, frame
-stall handling, interpolation, impulse cap, real skeleton, joint limits,
+120 Hz. In the first experiment these are **solver step rates, not render FPS**.
+A separate optional scheduler experiment is described below. No interpolation,
+impulse cap, real skeleton, joint limits,
 vehicle, obstacle, engine geometry or pose mapping is implemented.
 
 Custom uses point masses, distance projection and a floor clamp; Bullet uses
@@ -83,7 +84,28 @@ figures, not incremental APK/NRO size or runtime memory, and include unused
 archive objects. Runtime heap/peak RSS and target binary increments are unmeasured.
 Repeated samples had the same displayed errors on this host, but neither
 cross-platform nor cross-compiler determinism, replay determinism, nor event
-ordering is established. The run has no frame stalls or timestep accumulator.
+ordering is established. The direct-step runs have no frame stalls or timestep accumulator.
+
+## Bounded fixed-step scheduling experiment
+
+The optional harness scheduler runs both solvers at 120 Hz with at most four
+substeps per 30/60/120 Hz synthetic render frame. In an additional run, frame 3
+is replaced by a 250 ms stall. It discards excess whole simulation steps after
+the four-step cap (and keeps any fractional remainder); this is an explicit
+experiment policy, **not a game integration or recommended final policy**.
+The checks verify the number of steps, the cap and the dropped steps. At all
+three frame rates without a stall the run executes 1,200 steps, drops none, and
+reproduces the 120 Hz impact joint/floor errors above for both backends. With
+the stall, it discards 26 steps (216.7 ms), executing 1,200/1,202/1,203 steps
+at 30/60/120 Hz respectively, and the same displayed maxima remain. Bullet's
+peak sampled penetration in this synthetic case decreases from 0.277887 at
+unsubstepped 30 Hz to 0.030109 with 120 Hz substeps; this does not prove safe
+contact in the game. Time loss means a 250 ms stall advances at most 33.3 ms
+of physics on that frame and will visibly diverge from gameplay time unless
+an integration policy resolves it. Pause, time scale, interpolation, recovery,
+collision against moving geometry, very long/invalid frames, energy and actual
+end-to-end frame-rate equivalence remain untested. The scheduler adds CPU cost
+per rendered frame and is not a device budget measurement.
 
 ## Engine and platform audit
 
@@ -108,7 +130,9 @@ ordering is established. The run has no frame stalls or timestep accumulator.
 * Android uses Gradle/external CMake, arm64-v8a and armeabi-v7a; Switch uses
   devkitA64 CMake; desktop CI uses Conan/CMake and also MSVC/premake. No Bullet
   dependency is presently wired into these systems. The spike builds Bullet
-  only on Linux, not with Android NDK, Switch, MSVC, macOS or premake. Each ABI,
+  only on Linux in the recorded measurements; a test-only CI workflow now probes
+  cross-builds, whose results must be checked separately. Premake integration
+  has not been attempted. Each ABI,
   compiler, runtime, packaging, flags and debug/release combination requires
   a build and device validation; upstream portability is not proof here.
 * Bullet's [3.25 license](https://github.com/bulletphysics/bullet3/blob/2c204c49e56ed15ec5fcfa71d199ab6d6570b3f5/LICENSE.txt)
@@ -144,4 +168,6 @@ ordering is established. The run has no frame stalls or timestep accumulator.
 
 See [`tests/ragdoll_spike/README.md`](../tests/ragdoll_spike/README.md) for
 commands and the expected nonzero Bullet high-impact result. The custom
-standalone sanity runs are in Linux CI; Bullet is not downloaded by normal CI.
+standalone sanity runs are in Linux CI. A separate test-only workflow fetches
+the pinned Bullet version for desktop and Android/Switch cross-build probes; it
+does not add Bullet to the game or replace testing on a device.

@@ -108,17 +108,41 @@ int main(int argc, char **argv) {
     if (groups<1 || groups>128) { std::fprintf(stderr,"groups must be 1..128\n"); return 2; }
     int hz=argc>2 ? std::atoi(argv[2]) : 60;
     if (hz!=30 && hz!=60 && hz!=120) { std::fprintf(stderr,"hz must be 30, 60 or 120\n"); return 2; }
-    impact=argc>3 && std::atoi(argv[3])!=0; dt=1.0f/hz; const int steps=10*hz;
+    impact=argc>3 && std::atoi(argv[3])!=0;
+    // Optional fixed 120 Hz accumulator, at most four steps per render frame.
+    // A synthetic 250 ms stall replaces one frame; excess whole steps are dropped.
+    const bool schedule=argc>4 && std::atoi(argv[4])!=0;
+    const bool stall=argc>5 && std::atoi(argv[5])!=0;
+    if (stall && !schedule) { std::fprintf(stderr,"stall requires scheduler\n"); return 2; }
+    dt=schedule ? 1.0f/120.0f : 1.0f/hz;
     Simulation sim(groups); Metrics metrics;
+    int steps=0, dropped=0, maxFrameSteps=0;
+    double accumulator=0, stepSeconds=schedule ? 1.0/120.0 : 1.0/hz;
     auto start=std::chrono::steady_clock::now();
-    for (int i=0; i<steps; ++i) { sim.step(); sim.measure(metrics); }
+    for (int frame=0; frame<10*hz; ++frame) {
+        accumulator += stall && frame==2 ? 0.25 : 1.0/hz;
+        int frameSteps=0;
+        int limit=schedule ? 4 : 1;
+        while (accumulator+1e-12 >= stepSeconds && frameSteps<limit) {
+            sim.step(); sim.measure(metrics); accumulator-=stepSeconds; ++steps; ++frameSteps;
+        }
+        maxFrameSteps=std::max(maxFrameSteps,frameSteps);
+        if (schedule) {
+            int excess=static_cast<int>((accumulator+1e-12)/stepSeconds);
+            dropped+=excess; accumulator-=excess*stepSeconds;
+        }
+    }
     double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+
 #ifdef SPIKE_BULLET
     const char *backend="bullet";
 #else
     const char *backend="custom";
 #endif
-    std::printf("%s groups=%d impact=%d steps=%d dt=%.6f elapsed_ms=%.3f us_per_step=%.3f max_joint_error=%.6f max_floor_penetration=%.6f finite=%d\n",backend,groups,impact,steps,dt,ms,ms*1000/steps,metrics.joint,metrics.penetration,metrics.finite);
+    std::printf("%s groups=%d impact=%d schedule=%d stall=%d frame_hz=%d steps=%d dropped=%d max_frame_steps=%d dt=%.6f elapsed_ms=%.3f us_per_step=%.3f max_joint_error=%.6f max_floor_penetration=%.6f finite=%d\n",backend,groups,impact,schedule,stall,hz,steps,dropped,maxFrameSteps,dt,ms,ms*1000/steps,metrics.joint,metrics.penetration,metrics.finite);
     // Sanity checks only, deliberately not gameplay acceptance thresholds.
-    return metrics.finite && metrics.joint < 0.25f && metrics.penetration < 0.25f ? 0 : 1;
+    bool schedulerOk = steps>0 && maxFrameSteps <= (schedule ? 4 : 1);
+    if (schedule && !stall) schedulerOk = schedulerOk && steps == 1200 && dropped == 0;
+    if (schedule && stall) schedulerOk = schedulerOk && steps == 1200 - 120/hz + 4 && dropped == 26;
+    return schedulerOk && metrics.finite && metrics.joint < 0.25f && metrics.penetration < 0.25f ? 0 : 1;
 }

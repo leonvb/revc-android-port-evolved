@@ -1,0 +1,69 @@
+name: Ragdoll feasibility spike (standalone)
+on:
+  pull_request:
+    paths:
+      - 'tests/ragdoll_spike/**'
+      - '.github/workflows/ragdoll-spike.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: bulletphysics/bullet3
+          ref: 2c204c49e56ed15ec5fcfa71d199ab6d6570b3f5
+          path: .bullet-spike
+      - name: Configure and build standalone comparison
+        run: |
+          cmake -S tests/ragdoll_spike -B spike-build -DBULLET_ROOT=${{ github.workspace }}/.bullet-spike -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build spike-build --config Release --target spike_custom spike_bullet --parallel 2
+      - name: Run standalone sanity tests
+        run: ctest --test-dir spike-build -C Release --output-on-failure
+  android:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [armeabi-v7a, arm64-v8a]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: bulletphysics/bullet3
+          ref: 2c204c49e56ed15ec5fcfa71d199ab6d6570b3f5
+          path: .bullet-spike
+      - name: Install project NDK version
+        run: "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager 'ndk;27.2.12479018'"
+      - name: Cross-compile standalone comparison (no device run)
+        run: |
+          cmake -S tests/ragdoll_spike -B spike-build \
+            -DBULLET_ROOT="$GITHUB_WORKSPACE/.bullet-spike" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.2.12479018/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-24 -DANDROID_STL=c++_static \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build spike-build --target spike_custom spike_bullet --parallel 2
+  switch:
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkita64:latest
+      options: --user root
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: bulletphysics/bullet3
+          ref: 2c204c49e56ed15ec5fcfa71d199ab6d6570b3f5
+          path: .bullet-spike
+      - name: Cross-compile standalone comparison (no device run)
+        run: |
+          /opt/devkitpro/portlibs/switch/bin/aarch64-none-elf-cmake -S tests/ragdoll_spike -B spike-build \
+            -DBULLET_ROOT="$GITHUB_WORKSPACE/.bullet-spike" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build spike-build --target spike_custom spike_bullet --parallel 2
