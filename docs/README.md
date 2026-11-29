@@ -1,5 +1,7 @@
 # reVC Modernization Roadmap & Implementation Plan
 
+> **Looking for how the current engine actually works?** Start with the [engine and game source guide](engine/README.md), including a detailed renderer walkthrough. The documents below are modernization plans, not a blanket statement of completed features.
+
 This folder contains the architectural design and phased engineering plan for modernizing **reVC** (Grand Theft Auto: Vice City) across Android (e.g., 120 Hz OLED flagships like OPPO Find X7) and desktop/console platforms (Windows, Linux, macOS, Nintendo Switch) without breaking compatibility with existing Vice City assets, mission scripts (`main.scm`), or save files.
 
 ---
