@@ -5,7 +5,7 @@
 **No-go for production integration or enabling M7b now.** Both paths can run a
 simple isolated articulated drop on one Linux host, but neither demonstrates the
 required engine contact adapter, skeleton and gameplay ownership, device budgets,
-platform builds or license clearance. Keep stock animations. This is an M7a
+game-platform integration or license clearance. Keep stock animations. This is an M7a
 investigation, not a claim that all exit criteria or the M7 acceptance are met.
 No GTA IV assets or code are used. Nothing in this experiment runs in the game.
 
@@ -47,7 +47,9 @@ impact intentionally fails that check. No CCD was enabled.
 Host: Linux x86-64, Intel Xeon 2.60 GHz (2 vCPUs available), GCC 12.2,
 CMake 3.31.6, Release Bullet with default single precision, custom and harness
 `-O2`, Bullet 3.25 commit `2c204c49e56ed15ec5fcfa71d199ab6d6570b3f5`.
-Wall-clock step timing includes metric collection, excludes setup/destruction;
+The direct-step performance runs used the original direct-loop harness at
+commit `ce80f11` (before the subsequent scheduler was added). Wall-clock step
+timing includes metric collection, excludes setup/destruction;
 results are one shared virtual host, not a controlled benchmark. Error units
 are prototype length units. One run per rate/case:
 
@@ -130,9 +132,10 @@ per rendered frame and is not a device budget measurement.
 * Android uses Gradle/external CMake, arm64-v8a and armeabi-v7a; Switch uses
   devkitA64 CMake; desktop CI uses Conan/CMake and also MSVC/premake. No Bullet
   dependency is presently wired into these systems. The spike builds Bullet
-  only on Linux in the recorded measurements; a test-only CI workflow now probes
-  cross-builds, whose results must be checked separately. Premake integration
-  has not been attempted. Each ABI,
+  only on Linux in the recorded measurements. In [the standalone CI probe](https://github.com/leonvb/revc-android-port-evolved/actions/runs/46223112559),
+  CMake built and ran the harness on Linux, macOS and Windows, and cross-compiled
+  it for both Android ABIs and Switch. This is not a game or device build of
+  Bullet, and premake integration has not been attempted. Each ABI,
   compiler, runtime, packaging, flags and debug/release combination requires
   a build and device validation; upstream portability is not proof here.
 * Bullet's [3.25 license](https://github.com/bulletphysics/bullet3/blob/2c204c49e56ed15ec5fcfa71d199ab6d6570b3f5/LICENSE.txt)
