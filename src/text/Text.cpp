@@ -201,6 +201,7 @@ LookupFrontendFallbackText(const char *key)
 		{ "FEM_TFP", "TARGET FPS" },
 		{ "FFR_RAT", "FRAME RATE" },
 		{ "FFR_UNC", "UNCAPPED" },
+		{ "FFI_IK", "FOOT IK (EXPERIMENTAL)" },
 		{ "FEM_HFP", "HIGH FPS PHYSICS FIX" },
 		{ "FEM_DRV", "DRIVING DYNAMICS" },
 		{ "FEM_MAC", "MID-AIR CAR CONTROL" },

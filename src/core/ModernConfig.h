@@ -95,6 +95,12 @@ public:
 	static int8 m_nGyroAimMode;        // eModernGyroMode
 	static float m_fGyroSensitivity;   // multiplier (default: 1.0f)
 
+	// Experimental visual foot placement (off by default)
+	static int8 m_bFootIK;
+	// Old diagnostic-mode value 2 was enabled; migrate it to normal On.
+	static int8 NormalizeFootIKSetting(int value) { return value == 1 || value == 2 ? 1 : 0; }
+	static int8 ParseFootIKSetting(const char *text);
+
 	// Phase 5: Player Traversal (SCM-agnostic, data-configurable)
 	static int8 m_bHoldToSprint;       // 0/1
 	static int8 m_bSwimming;           // 0/1

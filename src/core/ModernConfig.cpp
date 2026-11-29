@@ -72,6 +72,15 @@ int8 CModernConfig::m_nHapticsIntensity = MODERN_HAPTICS_OFF;
 int8 CModernConfig::m_nGyroAimMode = MODERN_GYRO_OFF;
 float CModernConfig::m_fGyroSensitivity = 1.0f;
 
+int8 CModernConfig::m_bFootIK = 0;
+
+int8
+CModernConfig::ParseFootIKSetting(const char *text)
+{
+	int value;
+	return ModernFrameRate::ParseInteger(text, value) ? NormalizeFootIKSetting(value) : 0;
+}
+
 int8 CModernConfig::m_bHoldToSprint = 0;
 int8 CModernConfig::m_bSwimming = 0;
 int8 CModernConfig::m_bLedgeMantling = 0;
@@ -201,6 +210,7 @@ CModernConfig::ClampValues()
 	if (m_fGyroSensitivity > 5.0f) m_fGyroSensitivity = 5.0f;
 
 	m_bHoldToSprint = m_bHoldToSprint ? 1 : 0;
+	m_bFootIK = NormalizeFootIKSetting(m_bFootIK);
 	m_bSwimming = m_bSwimming ? 1 : 0;
 	m_bLedgeMantling = m_bLedgeMantling ? 1 : 0;
 	if (m_fMaxMantleHeight < 0.6f) m_fMaxMantleHeight = 0.6f;

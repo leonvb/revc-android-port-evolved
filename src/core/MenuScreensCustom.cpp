@@ -32,6 +32,7 @@
 #include "Population.h"
 #ifdef MODERN_FEATURES
 #include "ModernConfig.h"
+#include "PedIK.h"
 #endif
 
 // Menu screens array is at the bottom of the file.
@@ -133,6 +134,12 @@ void ModernOptionAfterChange(int8 before, int8 after)
 	FrontEndMenuManager.SaveSettings();
 }
 
+void FootIKAfterChange(int8 before, int8 after)
+{
+	CFootIKRenderScope::Reset();
+	FrontEndMenuManager.SaveSettings();
+}
+
 void RestoreDefModern(int8 action)
 {
 	if (action != FEOPTION_ACTION_SELECT)
@@ -141,8 +148,10 @@ void RestoreDefModern(int8 action)
 	FrontEndMenuManager.SaveSettings();
 }
 
+	#define FOOT_IK_SELECTOR MENUACTION_CFO_SELECT, "FFI_IK", { new CCFOSelect(&CModernConfig::m_bFootIK, nil, nil, off_on, 2, false, FootIKAfterChange) }, 0, 0, MENUALIGN_LEFT,
 	#define FRAME_RATE_SELECTOR MENUACTION_CFO_SELECT, "FFR_RAT", { new CCFOSelect(&CModernConfig::m_nFrameRate, nil, nil, modernFpsOpts, ARRAY_SIZE(modernFpsOpts), false, ModernTargetFpsAfterChange) }, 0, 0, MENUALIGN_LEFT,
 #else
+	#define FOOT_IK_SELECTOR
 	#define FRAME_RATE_SELECTOR MENUACTION_FRAMELIMIT, "FEM_FRM", { nil, SAVESLOT_NONE, MENUPAGE_NONE }, 0, 0, MENUALIGN_LEFT,
 #endif
 
@@ -179,6 +188,7 @@ void RestoreDefGraphics(int8 action) {
 		FrontEndMenuManager.m_nDisplayVideoMode = FrontEndMenuManager.m_nPrefsVideoMode;
 		CMBlur::BlurOn = false;
 		#ifdef MODERN_FEATURES
+			CModernConfig::m_bFootIK = 0;
 			CModernConfig::m_nFrameRate = MODERN_FPS_30;
 			CModernConfig::ApplyFrameRateSettings();
 		#endif
@@ -483,6 +493,7 @@ CMenuScreenCustom aScreens[] = {
 		MENUACTION_FRAMESYNC,	"FEM_VSC", {nil, SAVESLOT_NONE, MENUPAGE_DISPLAY_SETTINGS}, 0, 0, MENUALIGN_LEFT,
 #endif
 		FRAME_RATE_SELECTOR
+		FOOT_IK_SELECTOR
 #if defined LEGACY_MENU_OPTIONS && !defined EXTENDED_COLOURFILTER
 		MENUACTION_TRAILS,		"FED_TRA", {nil, SAVESLOT_NONE, MENUPAGE_DISPLAY_SETTINGS}, 0, 0, MENUALIGN_LEFT,
 #endif
@@ -828,6 +839,7 @@ CMenuScreenCustom aScreens[] = {
 		MENUACTION_FRAMESYNC,	"FEM_VSC", {nil, SAVESLOT_NONE, MENUPAGE_GRAPHICS_SETTINGS}, 0, 0, MENUALIGN_LEFT,
 #endif
 		FRAME_RATE_SELECTOR
+		FOOT_IK_SELECTOR
 		MULTISAMPLING_SELECTOR
 		ISLAND_LOADING_SELECTOR
 		DUALPASS_SELECTOR

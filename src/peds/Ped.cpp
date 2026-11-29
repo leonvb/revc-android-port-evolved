@@ -374,6 +374,9 @@ CPed::CPed(uint32 pedType) : m_pedIK(this)
 
 CPed::~CPed(void)
 {
+#ifdef MODERN_FEATURES
+	CFootIKRenderScope::Forget(this);
+#endif
 #ifdef USE_CUTSCENE_SHADOW_FOR_PED
 	if ( m_pRTShadow ) delete m_pRTShadow;
 #endif
@@ -483,6 +486,9 @@ CPed::SetPedStats(ePedStats pedStat)
 void
 CPed::DeleteRwObject()
 {
+#ifdef MODERN_FEATURES
+	CFootIKRenderScope::Forget(this);
+#endif
 	CEntity::DeleteRwObject();
 }
 
@@ -5030,7 +5036,14 @@ CPed::Render(void)
 		}
 	}
 
+#ifdef MODERN_FEATURES
+	{
+		CFootIKRenderScope footIK(this);
+		CEntity::Render();
+	}
+#else
 	CEntity::Render();
+#endif
 
 	if(m_pWeaponModel){
 		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(GetClump());
