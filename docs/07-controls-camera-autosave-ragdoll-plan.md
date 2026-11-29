@@ -178,8 +178,14 @@ bounded two-link reach, a small visual pelvis offset, contact-weighted foot tilt
 and time-based smoothing. Near-straight legs use ped-forward as a bend hint,
 and nearby out-of-reach targets are clamped; if a pelvis shift cannot be solved,
 the pose is retried without shifting the pelvis. These changes address plausible
-slope failures but have not yet been verified in gameplay. It holds a fixed
-32-entry transient cache and reserves two vertical casts per frame for the player, with at most eight further casts
+slope failures but did not resolve the reported problem in gameplay. The player's
+screenshot showed valid ground hits but near-zero downhill contact weight in idle.
+Stable idle now treats both feet as planted when their validated samples have
+similar heights and normals, with a smoothed, bounded 0.12-unit pelvis reach
+allowance; walking retains the original contact fade and 0.06 limit. Two rays do
+not establish continuous support across a gap. This correction still requires
+device validation. It holds a fixed 32-entry transient cache and reserves two
+vertical casts per frame for the player, with at most eight further casts
 for staggered NPCs; stale samples are rejected. A separately selected Diagnostics
 mode overlays the player gate, sampling and palette outcome for troubleshooting;
 On and Off do not display it. These are **caps, not measured

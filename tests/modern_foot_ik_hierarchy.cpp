@@ -67,7 +67,7 @@ int main()
     feet[0].filteredNormal = feet[1].filteredNormal = Vec(0,0,1);
     const int hips[2] = {2,5}, knees[2] = {3,6}, ankles[2] = {4,7};
     memcpy(before, m, sizeof(m));
-    ApplyFeet(m, before, 8, parents, 1, hips, knees, ankles, feet, Vec(0,1,0));
+    ApplyFeet(m, before, 8, parents, 1, hips, knees, ankles, feet, Vec(0,1,0), 0.06f);
     assert(m[1].pos.z == before[1].pos.z && m[5].pos.z == before[5].pos.z);
     assert(std::fabs(m[4].pos.z - 0.1f) < 0.0001f);
     assert(memcmp(&m[5], &before[5], sizeof(RwMatrix)) == 0);
@@ -81,11 +81,72 @@ int main()
     // Start from the unmodified base pose after the failed-leg test.
     m[2] = before[2]; m[3] = before[3]; m[4] = before[4];
     memcpy(before, m, sizeof(m));
-    ApplyFeet(m, before, 8, parents, 1, hips, knees, ankles, feet, Vec(0,1,0));
+    ApplyFeet(m, before, 8, parents, 1, hips, knees, ankles, feet, Vec(0,1,0), 0.06f);
     assert(std::fabs(m[1].pos.z + 0.06f) < 0.0001f);
     assert(std::fabs(m[4].pos.z - 0.08f) < 0.0001f);
     assert(std::fabs(Length(V(m[7].pos)-V(m[6].pos))-0.5f) < 0.0001f);
     assert(m[7].pos.z > -0.09f && m[7].pos.z < -0.05f);
+
+    // Regression from player diagnostics: both ground hits succeeded while
+    // the downhill idle foot was incorrectly faded out at H=-0.20.
+    FootSample slope[2] = {};
+    Vec animatedAnkles[2] = {Vec(0,0,0), Vec(0.4f,0,0)};
+    for (int i = 0; i < 2; ++i) {
+        slope[i].valid = true; slope[i].sampledAt = 1000;
+        slope[i].samplePos = animatedAnkles[i];
+        slope[i].normal = Vec(0, 0.39191836f, 0.92f);
+        slope[i].filteredNormal = Vec(0,0,1);
+    }
+    slope[0].ground = -0.11f; slope[1].ground = -0.20f;
+    for (int i = 0; i < 120; ++i) UpdateFeet(slope, animatedAnkles, 1000, 1.0f/60.0f, true);
+    assert(PlantedIdle(slope, true));
+    assert(slope[0].blend > 0.99f && slope[1].blend > 0.99f);
+    assert(std::fabs(slope[0].offset + 0.05f) < 0.001f);
+    assert(std::fabs(slope[1].offset + 0.14f) < 0.001f);
+    for (int i = 0; i < 8; ++i) {
+        m[i] = RwMatrix();
+        m[i].right.x = 1; m[i].up.y = 1; m[i].at.z = 1;
+    }
+    m[2].pos.z = m[5].pos.z = 1.0f;
+    m[3].pos.z = m[6].pos.z = 0.5f;
+    m[5].pos.x = m[6].pos.x = m[7].pos.x = 0.4f;
+    memcpy(before, m, sizeof(m));
+    ApplyFeet(m, before, 8, parents, 1, hips, knees, ankles, slope, Vec(0,1,0), 0.12f);
+    assert(std::fabs(m[1].pos.z + 0.12f) < 0.0001f);
+    assert(std::fabs(m[4].pos.z + 0.05f) < 0.001f);
+    assert(m[7].pos.z < -0.11f && m[7].pos.z > -0.14f);
+    assert(std::fabs(Length(V(m[7].pos)-V(m[6].pos))-0.5f) < 0.0001f);
+    assert(m[0].pos.z == before[0].pos.z); // no logical/root matrix shift
+
+    // Missing or stale samples and walk poses never use the idle exception.
+    assert(!PlantedIdle(slope, false));
+    slope[1].valid = false;
+    assert(!PlantedIdle(slope, true));
+    slope[1].valid = true;
+    UpdateFeet(slope, animatedAnkles, 1200, 1.0f/60.0f, true);
+    assert(!slope[0].valid && !slope[1].valid && !PlantedIdle(slope, true));
+
+    const int fps[] = {30, 60, 120};
+    float idleOffset[3], walkOffset[3];
+    for (int rate = 0; rate < 3; ++rate) {
+        FootSample idle[2] = {}, walk[2] = {};
+        for (int i = 0; i < 2; ++i) {
+            idle[i].valid = walk[i].valid = true;
+            idle[i].sampledAt = walk[i].sampledAt = 1000;
+            idle[i].samplePos = walk[i].samplePos = animatedAnkles[i];
+            idle[i].normal = walk[i].normal = Vec(0, 0.39191836f, 0.92f);
+            idle[i].ground = walk[i].ground = i ? -0.20f : -0.11f;
+        }
+        for (int i = 0; i < fps[rate]; ++i) {
+            UpdateFeet(idle, animatedAnkles, 1000, 1.0f/fps[rate], true);
+            UpdateFeet(walk, animatedAnkles, 1000, 1.0f/fps[rate], false);
+        }
+        idleOffset[rate] = idle[1].offset;
+        walkOffset[rate] = walk[1].offset;
+        assert(idle[1].blend > 0.99f && std::fabs(idleOffset[rate] + 0.14f) < 0.001f);
+        assert(walk[1].blend == 0 && walkOffset[rate] == 0);
+    }
+    assert(std::fabs(idleOffset[0] - idleOffset[2]) < 0.0001f);
 
     nodes[0].flags = rpHANIMPOPPARENTMATRIX;
     nodes[1].flags = rpHANIMPOPPARENTMATRIX;

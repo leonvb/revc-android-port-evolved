@@ -250,7 +250,9 @@ Geometry tests cover reach, near-straight standing legs, knee plane, degenerate
 and non-finite input, water, slope and height rejection, contact and
 frame-rate-independent smoothing. The hierarchy test exercises the actual
 traversal, palette rotations and failed-leg pelvis fallback with a synthetic
-skeleton. The source contract checks wiring, not rendering. These do not replace
+skeleton. It also covers the reported idle-slope sample heights, smooths the
+standing correction at 30/60/120 FPS, and checks the walking and stale-sample
+fallbacks. The source contract checks wiring, not rendering. These do not replace
 in-game visual, lifecycle, collision and performance testing.
 
 The experimental Foot IK selector also offers **Diagnostics**, which runs the
@@ -261,5 +263,6 @@ accepted sample. VALID can still be zero for a stale sample. H is ground height
 relative to the animated ankle, NZ is the normal's vertical component, OFF is
 the smoothed requested offset and BLEND is the contact weight. MOVED is the
 actual ankle displacement after applying the palette; PELVIS is its vertical
-shift. Statuses are diagnostic evidence, not proof of visible skin deformation.
+shift. IDLE PAIR indicates the stable idle, two-valid-sample contact policy is
+active. Statuses are diagnostic evidence, not proof of visible skin deformation.
 The overlay is not displayed while paused and is reset on option changes.

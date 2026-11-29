@@ -417,6 +417,7 @@ struct FootCache {
     uint32 seenFrame, seenTime;
     int anim;
     Vec position;
+    float pelvisLimit;
     FootSample feet[2];
 };
 static FootCache gFeet[32];
@@ -510,9 +511,12 @@ static bool ApplyLeg(RwMatrix *m, int count, const int *parents, int hip, int kn
 // without moving the pelvis so a bad leg cannot suppress the other one.
 static void ApplyFeet(RwMatrix *m, const RwMatrix *saved, int count, const int *parents,
                       int pelvis, const int *hip, const int *knee, const int *foot,
-                      const FootSample *feet, Vec bendHint) {
+                      const FootSample *feet, Vec bendHint, float pelvisLimit) {
+    // The higher idle allowance is eased in and out by the cache. Even if the
+    // limit is corrupt, never shift the visual pelvis by more than 0.12.
+    pelvisLimit = std::isfinite(pelvisLimit) ? Clamp(pelvisLimit, 0.06f, 0.12f) : 0.06f;
     float shift = feet[0].valid && feet[1].valid ?
-        Clamp(Min(feet[0].offset, feet[1].offset), -0.06f, 0.0f) : 0.0f;
+        Clamp(Min(feet[0].offset, feet[1].offset), -pelvisLimit, 0.0f) : 0.0f;
     for (int attempt = 0; attempt < 2; ++attempt) {
         if (attempt) { memcpy(m, saved, count*sizeof(RwMatrix)); shift = 0.0f; }
         for (int n = 0; n < count; ++n) if (Descendant(parents, n, pelvis)) m[n].pos.z += shift;
@@ -553,6 +557,7 @@ static FootCache &CacheFor(CPed *ped, int anim, uint32 frame, uint32 now) {
         Length(position-c.position) > 1.0f) {
         c = FootCache(); c.handle = handle; c.clump = ped->GetClump();
         c.model = ped->GetModelIndex(); c.anim = anim;
+        c.pelvisLimit = 0.06f;
         c.seenFrame = frame - 1;
         c.feet[0].filteredNormal = c.feet[1].filteredNormal = Vec(0,0,1);
     }
@@ -577,6 +582,27 @@ static void SampleGround(FootSample &f, Vec ankle, uint32 now) {
     f.sampleStatus = 5;
     f.valid = true; f.ground = hit.point.z; f.normal = normal;
     f.samplePos = ankle; f.sampledAt = now;
+}
+static bool PlantedIdle(const FootSample *feet, bool idle) {
+    return IdleSupport(idle, feet[0].valid, feet[1].valid, feet[0].ground, feet[1].ground,
+                       feet[0].normal, feet[1].normal);
+}
+static void UpdateFeet(FootSample *feet, const Vec *ankles, uint32 now, float dt, bool idle) {
+    // Validate both samples before deciding whether they support a planted idle.
+    for (int i = 0; i < 2; ++i)
+        if (now-feet[i].sampledAt > 150 || Length(ankles[i]-feet[i].samplePos) > 0.25f) feet[i].valid = false;
+    bool plantedIdle = PlantedIdle(feet, idle);
+    for (int i = 0; i < 2; ++i) {
+        FootSample &f = feet[i];
+        float weight = f.valid ? ContactWeight(ankles[i].z, f.ground, plantedIdle) : 0.0f;
+        f.blend = Smooth(f.blend, weight, dt, 12.0f);
+        float goal = f.valid ? Clamp(f.ground + 0.06f - ankles[i].z, -0.18f, 0.18f) * f.blend : 0.0f;
+        f.offset = Smooth(f.offset, goal, dt, 12.0f);
+        Vec normal = f.valid ? f.normal : Vec(0,0,1);
+        f.filteredNormal.x = Smooth(f.filteredNormal.x, normal.x, dt, 12.0f);
+        f.filteredNormal.y = Smooth(f.filteredNormal.y, normal.y, dt, 12.0f);
+        f.filteredNormal.z = Smooth(f.filteredNormal.z, normal.z, dt, 12.0f);
+    }
 }
 }
 
@@ -677,23 +703,16 @@ CFootIKRenderScope::CFootIKRenderScope(CPed *ped) : m_matrices(nil), m_count(0)
         for (int i = 0; i < 2; ++i) SampleGround(cache.feet[i], V(m[foot[i]].pos), now);
     }
     if (update) {
-        for (int i = 0; i < 2; ++i) {
-            FootSample &f = cache.feet[i]; Vec ankle = V(m[foot[i]].pos);
-            if (now-f.sampledAt > 150 || Length(ankle-f.samplePos) > 0.25f) f.valid = false;
-            float dt = CTimer::GetTimeStepInSeconds();
-            float weight = f.valid ? ContactWeight(ankle.z, f.ground) : 0.0f;
-            f.blend = Smooth(f.blend, weight, dt, 12.0f);
-            float goal = f.valid ? Clamp(f.ground + 0.06f - ankle.z, -0.18f, 0.18f) * f.blend : 0.0f;
-            f.offset = Smooth(f.offset, goal, dt, 12.0f);
-            Vec normal = f.valid ? f.normal : Vec(0,0,1);
-            f.filteredNormal.x = Smooth(f.filteredNormal.x, normal.x, dt, 12.0f);
-            f.filteredNormal.y = Smooth(f.filteredNormal.y, normal.y, dt, 12.0f);
-            f.filteredNormal.z = Smooth(f.filteredNormal.z, normal.z, dt, 12.0f);
-        }
+        Vec ankles[2] = { V(m[foot[0]].pos), V(m[foot[1]].pos) };
+        const float dt = CTimer::GetTimeStepInSeconds();
+        UpdateFeet(cache.feet, ankles, now, dt, anim->animId == ANIM_STD_IDLE);
+        const bool idleSupport = PlantedIdle(cache.feet, anim->animId == ANIM_STD_IDLE);
+        cache.pelvisLimit = Smooth(cache.pelvisLimit, idleSupport ? 0.12f : 0.06f, dt, 12.0f);
         cache.seenFrame = frame;
     }
+    const bool plantedIdle = PlantedIdle(cache.feet, anim->animId == ANIM_STD_IDLE);
     if (debugPlayer) {
-        std::snprintf(gDiagnostic[0], sizeof(gDiagnostic[0]), "FOOT IK: %s", cache.feet[0].valid || cache.feet[1].valid ? "APPLYING" : "NO VALID GROUND");
+        std::snprintf(gDiagnostic[0], sizeof(gDiagnostic[0]), "FOOT IK: %s IDLE PAIR %d", cache.feet[0].valid || cache.feet[1].valid ? "APPLYING" : "NO VALID GROUND", int(plantedIdle));
         for (int i = 0; i < 2; ++i) {
             const FootSample &f = cache.feet[i];
             std::snprintf(gDiagnostic[2+i], sizeof(gDiagnostic[2+i]), "%c HIT %d VALID %d H %.2f NZ %.2f OFF %.2f BLEND %.2f",
@@ -706,7 +725,7 @@ CFootIKRenderScope::CFootIKRenderScope(CPed *ped) : m_matrices(nil), m_count(0)
     // after the clump draw so hit boxes and gameplay queries see the base pose.
     memcpy(m_saved, m, h->numNodes * sizeof(RwMatrix));
     m_matrices = m; m_count = h->numNodes;
-    ApplyFeet(m, m_saved, m_count, parent, pelvis, hip, knee, foot, cache.feet, V(ped->GetForward()));
+    ApplyFeet(m, m_saved, m_count, parent, pelvis, hip, knee, foot, cache.feet, V(ped->GetForward()), cache.pelvisLimit);
     if (debugPlayer) std::snprintf(gDiagnostic[4], sizeof(gDiagnostic[4]), "MOVED L %.3f R %.3f PELVIS %.3f",
         Length(V(m[foot[0]].pos)-V(m_saved[foot[0]].pos)), Length(V(m[foot[1]].pos)-V(m_saved[foot[1]].pos)),
         m[pelvis].pos.z-m_saved[pelvis].pos.z);

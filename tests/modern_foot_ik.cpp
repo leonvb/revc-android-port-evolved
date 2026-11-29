@@ -51,6 +51,14 @@ int main()
     assert(!GroundAllowed(Vec(nan,0,1), 0, 0, 0, false));
     assert(near(ContactWeight(0.05f, 0), 1));
     assert(near(ContactWeight(0.20f, 0), 0));
+    Vec slopeNormal(0, 0.39191836f, 0.92f);
+    assert(IdleSupport(true, true, true, -0.11f, -0.20f, slopeNormal, slopeNormal));
+    assert(near(ContactWeight(0, -0.20f, true), 1));
+    assert(!IdleSupport(false, true, true, -0.11f, -0.20f, slopeNormal, slopeNormal));
+    assert(!IdleSupport(true, true, false, -0.11f, -0.20f, slopeNormal, slopeNormal));
+    assert(!IdleSupport(true, true, true, 0, -0.19f, slopeNormal, slopeNormal));
+    assert(!IdleSupport(true, true, true, 0, 0, Vec(0,0,1), Vec(0.6f,0,0.8f)));
+    assert(!IdleSupport(true, true, true, nan, 0, slopeNormal, slopeNormal));
     float result[3];
     const int fps[] = {30, 60, 120};
     for (int j = 0; j < 3; ++j) {

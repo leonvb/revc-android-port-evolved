@@ -63,9 +63,19 @@ inline bool GroundAllowed(Vec normal, float ankleZ, float groundZ, float waterZ,
     if (groundZ-ankleZ > 0.20f || ankleZ-groundZ > 0.32f) return false;
     return !hasWater || waterZ < groundZ - 0.02f;
 }
-inline float ContactWeight(float ankleZ, float groundZ) {
-    // Fade out as the animated foot lifts. Do not lock a swinging foot.
-    return Bound((groundZ + 0.20f - ankleZ)/0.12f, 0.0f, 1.0f);
+// Stable idle has no swing phase. Treat both feet as planted only when both
+// independently validated samples are close in height and surface direction.
+// Two rays alone cannot prove there is no gap between them.
+inline bool IdleSupport(bool idle, bool leftValid, bool rightValid,
+                        float leftGround, float rightGround, Vec leftNormal, Vec rightNormal) {
+    return idle && leftValid && rightValid && std::isfinite(leftGround) && std::isfinite(rightGround) &&
+        Finite(leftNormal) && Finite(rightNormal) &&
+        std::fabs(leftGround-rightGround) <= 0.18f && Dot(leftNormal, rightNormal) >= 0.90f;
+}
+inline float ContactWeight(float ankleZ, float groundZ, bool plantedIdle = false) {
+    // Ground distance alone misclassifies a planted idle foot on a slope as a
+    // swinging foot. Keep the original height-based fade for locomotion.
+    return plantedIdle ? 1.0f : Bound((groundZ + 0.20f - ankleZ)/0.12f, 0.0f, 1.0f);
 }
 inline float Smooth(float value, float target, float dt, float rate) {
     if (!std::isfinite(value) || !std::isfinite(target) || !std::isfinite(dt) || dt <= 0.0f) return value;
