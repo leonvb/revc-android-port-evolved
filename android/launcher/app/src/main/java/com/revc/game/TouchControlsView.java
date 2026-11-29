@@ -10,7 +10,6 @@ import android.graphics.Paint;
 import android.graphics.PointF;
 import android.graphics.Rect;
 import android.graphics.RectF;
-import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -72,11 +71,6 @@ public class TouchControlsView extends View {
     private static final int CONTEXT_VEHICLE = 2;
     private static final int CONTEXT_CUTSCENE = 3;
 
-    // A dark translucent surface and cool accents keep white labels legible
-    // against bright or dark scenes without changing the controls' hit areas.
-    private static final int SURFACE_COLOR = Color.rgb(12, 25, 35);
-    private static final int PRESSED_COLOR = Color.rgb(30, 101, 121);
-    private static final int ACCENT_COLOR = Color.rgb(145, 221, 232);
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -130,7 +124,7 @@ public class TouchControlsView extends View {
         rightStick.isLookPad = true;
     }
 
-    // A finger that landed on empty menu space (not on the D-Pad/OK/Back/
+    // A finger that landed on empty menu space (not on the D-Pad/OK/Atras/
     // Start) acts as a direct pointer: menus support real mouse hover/click
     // already, this just feeds it. Independent of the D-Pad, both work at
     // the same time.
@@ -288,15 +282,13 @@ public class TouchControlsView extends View {
         layoutPrefs = context.getSharedPreferences("touch_controls_layout", Context.MODE_PRIVATE);
         renderScalePercent = RENDER_SCALE_UI_ENABLED ? layoutPrefs.getInt(PREF_RENDER_SCALE, RENDER_SCALE_MAX) : RENDER_SCALE_MAX;
 
-        fillPaint.setColor(SURFACE_COLOR);
-        strokePaint.setColor(ACCENT_COLOR);
-        strokePaint.setAlpha(205);
+        fillPaint.setColor(Color.WHITE);
+        strokePaint.setColor(Color.WHITE);
+        strokePaint.setAlpha(160);
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setStrokeWidth(3f);
         labelPaint.setColor(Color.WHITE);
         labelPaint.setTextAlign(Paint.Align.CENTER);
-        labelPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        labelPaint.setShadowLayer(2f, 0f, 1f, Color.BLACK);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             setOnApplyWindowInsetsListener((v, insets) -> {
@@ -453,7 +445,7 @@ public class TouchControlsView extends View {
         float w = width * 0.2f;
         float h = height * 0.09f;
         placeRect(BTN_CROSS, areaRight - w - width * 0.04f, areaBottom - h - height * 0.05f, areaRight - width * 0.04f, areaBottom - height * 0.05f);
-        b(BTN_CROSS).label = "SKIP";
+        b(BTN_CROSS).label = "SALTAR";
     }
 
     /** Frontend menus are D-Pad + confirm/cancel + Start driven -- no mouse, no sticks. */
@@ -486,20 +478,20 @@ public class TouchControlsView extends View {
         placeRect(BTN_START, midX - baseRadius * 0.6f, areaTop + margin, midX + baseRadius * 0.6f, areaTop + margin + baseRadius * 0.5f);
 
         b(BTN_CROSS).label = "OK";
-        b(BTN_TRIANGLE).label = "BACK";
+        b(BTN_TRIANGLE).label = "ATRAS";
     }
 
     private void layoutOnFoot(float margin, float baseRadius) {
         leftStick.visible = true;
         rightStick.visible = true;
 
-        b(BTN_CROSS).label = "RUN";
+        b(BTN_CROSS).label = "CORRER";
         b(BTN_CROSS).icon = icRun;
-        b(BTN_SQUARE).label = "JUMP";
+        b(BTN_SQUARE).label = "SALTAR";
         b(BTN_SQUARE).icon = icJump;
-        b(BTN_CIRCLE).label = "FIRE";
+        b(BTN_CIRCLE).label = "DISPARAR";
         b(BTN_CIRCLE).icon = icShoot;
-        b(BTN_TRIANGLE).label = "ENTER";
+        b(BTN_TRIANGLE).label = "SUBIR";
         b(BTN_TRIANGLE).icon = icEnterVehicle;
 
         // Face buttons, diamond above the right stick.
@@ -523,17 +515,17 @@ public class TouchControlsView extends View {
         placeCircle(BTN_R1, leftStick.center.x + shGap * 0.5f, rowY, shR);
         placeCircle(BTN_R2, leftStick.center.x + shGap * 1.5f, rowY, shR);
 
-        b(BTN_L1).label = "PHONE";
+        b(BTN_L1).label = "TEL";
         b(BTN_L1).icon = icPhone;
-        b(BTN_R1).label = "AIM";
+        b(BTN_R1).label = "APUNTAR";
         b(BTN_R1).icon = icAim;
 
         // Duck (L3 -- CPad::DuckJustDown() reads LeftShock, the left stick
         // click). Was never placed on foot at all, so there was no way to
-        // crouch. Same spot layoutVehicle() already uses for L3/horn:
+        // agacharse. Same spot layoutVehicle() already uses for L3/horn:
         // centered above the L1/L2/R1/R2 row.
         placeCircle(BTN_L3, leftStick.center.x, rowY - shR * 2.2f, shR);
-        b(BTN_L3).label = "CROUCH";
+        b(BTN_L3).label = "AGACHAR";
 
         // D-Pad Left/Right, flanking L3 -- Long Night edition only. Its NPC
         // dialogue prompts (e.g. talking to the SWAT character) read a
@@ -541,7 +533,7 @@ public class TouchControlsView extends View {
         // D-Pad Left/Right (confirmed by a modder who works on Long
         // Night's scripting) -- left = yes, right = no. Not a vanilla VC
         // mechanic, so this stays out of the standard edition's layout.
-        // Arrows instead of "YES"/"NO" text so it reads the same regardless
+        // Arrows instead of "SÍ"/"NO" text so it reads the same regardless
         // of the player's language.
         if (BuildConfig.IS_LONG_NIGHT_EDITION) {
             placeCircle(BTN_DPAD_LEFT, leftStick.center.x - shR * 2.6f, rowY - shR * 2.2f, shR);
@@ -558,7 +550,7 @@ public class TouchControlsView extends View {
         // CRunningScript::GetPadState) for their own custom prompts --
         // e.g. a yes/no choice -- would be just as stuck.
         placeCircle(BTN_R3, faceCx, faceCy - spread - btnR * 1.9f, shR);
-        b(BTN_R3).label = "LOOK\nBACK";
+        b(BTN_R3).label = "MIRAR\nATRÁS";
 
         // Select (camera view), top area but clear of the radar (top-left,
         // see RADAR_LEFT/TOP/WIDTH/HEIGHT in Radar.h -- roughly the left 21%
@@ -588,7 +580,7 @@ public class TouchControlsView extends View {
         placeRect(BTN_SQUARE, px - pedalW / 2, areaBottom - margin - pedalH * 2.1f, px + pedalW / 2, areaBottom - margin - pedalH * 1.1f);
         b(BTN_CROSS).label = "GAS";
         b(BTN_CROSS).icon = icAccelerate;
-        b(BTN_SQUARE).label = "BRAKE";
+        b(BTN_SQUARE).label = "FRENO";
         b(BTN_SQUARE).icon = icBrake;
 
         float btnR = baseRadius * 0.32f;
@@ -596,9 +588,9 @@ public class TouchControlsView extends View {
         float faceCy = rightStick.center.y - baseRadius * 2.1f;
         placeCircle(BTN_TRIANGLE, faceCx, faceCy - btnR * 1.6f, btnR);
         placeCircle(BTN_CIRCLE, faceCx, faceCy + btnR * 1.6f, btnR);
-        b(BTN_TRIANGLE).label = "EXIT";
+        b(BTN_TRIANGLE).label = "SALIR";
         b(BTN_TRIANGLE).icon = icExitVehicle;
-        b(BTN_CIRCLE).label = "FIRE";
+        b(BTN_CIRCLE).label = "DISPARAR";
         b(BTN_CIRCLE).icon = icShoot;
 
         float shR = baseRadius * 0.3f;
@@ -607,7 +599,7 @@ public class TouchControlsView extends View {
         placeCircle(BTN_R1, leftStick.center.x + shR * 1.2f, rowY, shR);
         b(BTN_L1).label = "RADIO";
         b(BTN_L1).icon = icRadio;
-        b(BTN_R1).label = "HANDBRAKE";
+        b(BTN_R1).label = "FRENO\nMANO";
         b(BTN_R1).icon = icHandbrake;
 
         // Drive-by (L2/R2 -- CPad::GetLookLeft()/GetLookRight(), read
@@ -618,11 +610,11 @@ public class TouchControlsView extends View {
         float shGap = shR * 2.5f;
         placeCircle(BTN_L2, leftStick.center.x - shGap * 1.5f, rowY, shR);
         placeCircle(BTN_R2, leftStick.center.x + shGap * 1.5f, rowY, shR);
-        b(BTN_L2).label = "LOOK\nLEFT";
-        b(BTN_R2).label = "LOOK\nRIGHT";
+        b(BTN_L2).label = "DISPARAR\nIZQ.";
+        b(BTN_R2).label = "DISPARAR\nDER.";
 
         placeCircle(BTN_L3, leftStick.center.x, rowY - shR * 2.2f, shR);
-        b(BTN_L3).label = "HORN";
+        b(BTN_L3).label = "BOCINA";
         b(BTN_L3).icon = icHorn;
 
         // Sub-missions (R3 -- also CPad::GetLookBehindForPed()'s button on
@@ -633,7 +625,7 @@ public class TouchControlsView extends View {
         // (needed for 100%). Was only ever placed on foot, never here, so
         // there was no way to start any of them by touch.
         placeCircle(BTN_R3, faceCx, faceCy - btnR * 1.6f - shR * 2.2f, shR);
-        b(BTN_R3).label = "SIDE\nMISSION";
+        b(BTN_R3).label = "MISIÓN\nEXTRA";
 
         float camR = baseRadius * 0.32f;
         float camCx = Math.max(areaLeft + margin + camR, areaLeft + (areaRight - areaLeft) * 0.24f);
@@ -753,10 +745,17 @@ public class TouchControlsView extends View {
             if (btn.icon != null) {
                 drawIconButton(canvas, btn);
             } else {
-                // Text controls use a translucent dark surface for contrast;
-                // the brighter pressed state remains visible on busy scenes.
-                fillPaint.setColor(btn.pressed ? PRESSED_COLOR : SURFACE_COLOR);
-                fillPaint.setAlpha(btn.pressed ? 235 : 190);
+                // No icon art exists for these (AGACHAR, MIRAR ATRÁS, MISIÓN
+                // EXTRA, the D-Pad arrows, L2/R2...), so they fall back to a
+                // plain circle+label. 70/255 alpha made that fallback read
+                // as a near-invisible ghost outline next to the fully-opaque
+                // icon buttons -- easy to miss mid-gameplay, which is what
+                // was actually behind reports of "no está el botón de R3"
+                // (it was there, just impossible to see). Bumped closer to
+                // the icon buttons' visual weight; drawIconButton()'s own
+                // pressed-state circle uses 90, so 130/190 keeps the same
+                // roughly 1.4x jump on press.
+                fillPaint.setAlpha(btn.pressed ? 190 : 130);
                 if (btn.roundedRect) {
                     canvas.drawRoundRect(btn.hitRect, 14f, 14f, fillPaint);
                     canvas.drawRoundRect(btn.hitRect, 14f, 14f, strokePaint);
@@ -766,9 +765,7 @@ public class TouchControlsView extends View {
                     canvas.drawCircle(btn.hitRect.centerX(), btn.hitRect.centerY(), r, strokePaint);
                 }
                 float maxWidth = (btn.roundedRect ? btn.hitRect.width() : btn.hitRect.width() * 0.82f) - 8f;
-                drawFittedLabel(canvas, btn.label, btn.hitRect.centerX(), btn.hitRect.centerY(),
-                        maxWidth, btn.hitRect.height() - 8f, baseLabelSize);
-                fillPaint.setColor(SURFACE_COLOR);
+                drawFittedLabel(canvas, btn.label, btn.hitRect.centerX(), btn.hitRect.centerY(), maxWidth, baseLabelSize);
             }
 
             if (editMode && btn == selectedButton) {
@@ -790,7 +787,7 @@ public class TouchControlsView extends View {
 
     private void drawRenderScalePanel(Canvas canvas) {
         if (!RENDER_SCALE_UI_ENABLED) return;
-        fillPaint.setAlpha(showRenderScalePanel ? 220 : 185);
+        fillPaint.setAlpha(showRenderScalePanel ? 160 : 90);
         canvas.drawRoundRect(renderScaleBadgeRect, 10f, 10f, fillPaint);
         canvas.drawRoundRect(renderScaleBadgeRect, 10f, 10f, strokePaint);
         drawFittedLabel(canvas, renderScalePercent + "%", renderScaleBadgeRect.centerX(), renderScaleBadgeRect.centerY(),
@@ -821,7 +818,6 @@ public class TouchControlsView extends View {
     private final Rect iconSrcRect = new Rect();
     private final RectF iconDstRect = new RectF();
     private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-    private final Paint iconPressedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     /**
      * Custom-art buttons (see icRun etc.) are complete button graphics with
@@ -835,7 +831,7 @@ public class TouchControlsView extends View {
         // square -- sized to the hit area's smaller dimension, a hair over
         // so the art's own ring lines up with where a thumb actually expects
         // the edge to be -- never stretched to a non-square hitRect's own
-        // aspect ratio (e.g. the gas/brake pedal rectangles), which would squash it.
+        // aspect ratio (e.g. GAS/FRENO's pedal rects), which would squash it.
         float size = Math.min(r.width(), r.height()) * 1.08f;
         float cx = r.centerX();
         float cy = r.centerY();
@@ -844,17 +840,16 @@ public class TouchControlsView extends View {
         canvas.drawBitmap(btn.icon, iconSrcRect, iconDstRect, iconPaint);
 
         if (btn.pressed) {
-            iconPressedPaint.setColor(Color.WHITE);
-            iconPressedPaint.setAlpha(80);
+            fillPaint.setAlpha(90);
             float cr = Math.max(iconDstRect.width(), iconDstRect.height()) / 2f;
-            canvas.drawCircle(iconDstRect.centerX(), iconDstRect.centerY(), cr, iconPressedPaint);
+            canvas.drawCircle(iconDstRect.centerX(), iconDstRect.centerY(), cr, fillPaint);
         }
     }
 
     private void drawSelectionRing(Canvas canvas, float cx, float cy, float radius) {
         int prevColor = strokePaint.getColor();
         float prevWidth = strokePaint.getStrokeWidth();
-        strokePaint.setColor(Color.WHITE);
+        strokePaint.setColor(Color.YELLOW);
         strokePaint.setStrokeWidth(5f);
         canvas.drawCircle(cx, cy, radius, strokePaint);
         strokePaint.setColor(prevColor);
@@ -862,16 +857,16 @@ public class TouchControlsView extends View {
     }
 
     private void drawEditToolbar(Canvas canvas) {
-        fillPaint.setAlpha(editMode ? 225 : 185);
+        fillPaint.setAlpha(editMode ? 160 : 90);
         canvas.drawRoundRect(editToggleRect, 10f, 10f, fillPaint);
         canvas.drawRoundRect(editToggleRect, 10f, 10f, strokePaint);
-        drawFittedLabel(canvas, editMode ? "DONE" : "⚙", editToggleRect.centerX(), editToggleRect.centerY(),
+        drawFittedLabel(canvas, editMode ? "LISTO" : "⚙", editToggleRect.centerX(), editToggleRect.centerY(),
                 editToggleRect.width() - 8f, baseLabelSize * 0.8f);
 
         if (!editMode) return;
 
         boolean hasSelection = selectedButton != null || selectedStick != null;
-        fillPaint.setAlpha(hasSelection ? 210 : 130);
+        fillPaint.setAlpha(hasSelection ? 140 : 60);
         canvas.drawRoundRect(shrinkRect, 10f, 10f, fillPaint);
         canvas.drawRoundRect(shrinkRect, 10f, 10f, strokePaint);
         drawFittedLabel(canvas, "-", shrinkRect.centerX(), shrinkRect.centerY(), shrinkRect.width() - 8f, baseLabelSize);
@@ -880,35 +875,43 @@ public class TouchControlsView extends View {
         canvas.drawRoundRect(growRect, 10f, 10f, strokePaint);
         drawFittedLabel(canvas, "+", growRect.centerX(), growRect.centerY(), growRect.width() - 8f, baseLabelSize);
 
-        fillPaint.setAlpha(200);
+        fillPaint.setAlpha(110);
         canvas.drawRoundRect(resetRect, 10f, 10f, fillPaint);
         canvas.drawRoundRect(resetRect, 10f, 10f, strokePaint);
         drawFittedLabel(canvas, "RESET", resetRect.centerX(), resetRect.centerY(), resetRect.width() - 8f, baseLabelSize * 0.8f);
     }
 
-    /** Center text and fit both dimensions, including resized/multi-line controls. */
+    /**
+     * Draws (possibly multi-line, via "\n") text centered at (cx, cy), shrinking
+     * the font until every line fits within maxWidth -- long words like
+     * "DISPARAR" or "APUNTAR" would otherwise spill out of a small button and
+     * overlap its neighbors.
+     */
     private void drawFittedLabel(Canvas canvas, String label, float cx, float cy, float maxWidth, float startSize) {
-        drawFittedLabel(canvas, label, cx, cy, maxWidth, Float.MAX_VALUE, startSize);
-    }
+        String[] lines = label.split("\n");
 
-    private void drawFittedLabel(Canvas canvas, String label, float cx, float cy,
-                                 float maxWidth, float maxHeight, float startSize) {
-        String[] lines = label.split("\\n");
-        labelPaint.setTextSize(startSize);
+        float size = startSize;
+        labelPaint.setTextSize(size);
         float widest = 0f;
         for (String line : lines) widest = Math.max(widest, labelPaint.measureText(line));
-        float totalHeight = (labelPaint.descent() - labelPaint.ascent()) * lines.length;
-        float scale = 1f;
-        if (widest > 0f) scale = Math.min(scale, Math.max(0f, maxWidth) / widest);
-        if (totalHeight > 0f) scale = Math.min(scale, Math.max(0f, maxHeight) / totalHeight);
-        labelPaint.setTextSize(Math.max(1f, startSize * scale));
+
+        float minSize = startSize * 0.4f;
+        while (widest > maxWidth && size > minSize) {
+            size -= 2f;
+            labelPaint.setTextSize(size);
+            widest = 0f;
+            for (String line : lines) widest = Math.max(widest, labelPaint.measureText(line));
+        }
+
         float lineHeight = labelPaint.descent() - labelPaint.ascent();
-        float y = cy - lineHeight * lines.length / 2f - labelPaint.ascent();
+        float totalHeight = lineHeight * lines.length;
+        float y = cy - totalHeight / 2f - labelPaint.ascent();
         for (String line : lines) {
             canvas.drawText(line, cx, y, labelPaint);
             y += lineHeight;
         }
-        labelPaint.setTextSize(startSize);
+
+        labelPaint.setTextSize(startSize); // restore for the next button
     }
 
     private void drawStick(Canvas canvas, Stick s) {
@@ -918,14 +921,11 @@ public class TouchControlsView extends View {
         // circle is just a hint of where to put your thumb.
         PointF base = (s.isLookPad && active) ? s.dragOrigin : s.center;
 
-        fillPaint.setColor(SURFACE_COLOR);
-        fillPaint.setAlpha(active ? 140 : 105);
+        fillPaint.setAlpha(50);
         canvas.drawCircle(base.x, base.y, s.baseRadius, fillPaint);
         canvas.drawCircle(base.x, base.y, s.baseRadius, strokePaint);
-        fillPaint.setColor(active ? ACCENT_COLOR : Color.WHITE);
-        fillPaint.setAlpha(active ? 200 : 140);
+        fillPaint.setAlpha(active ? 150 : 90);
         canvas.drawCircle(s.knob.x, s.knob.y, s.knobRadius, fillPaint);
-        fillPaint.setColor(SURFACE_COLOR);
     }
 
     @Override
